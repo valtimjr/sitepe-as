@@ -22,21 +22,29 @@ interface QuickAddPartFormProps {
 
 /** Formulário de adição rápida de peça (quantidade, AF e lista). Usado em popover e gaveta. */
 const QuickAddPartForm: React.FC<QuickAddPartFormProps> = ({ part, company, onDone, onCancel, large, idPrefix = 'quick' }) => {
-  const [quantidade, setQuantidade] = useState<number>(1);
+  const [qtyText, setQtyText] = useState('1');
+  const [qtyError, setQtyError] = useState('');
   const [af, setAf] = useState('');
   const [isAdding, setIsAdding] = useState(false);
   const [selectedListId, setSelectedListId] = useState('');
 
+  const quantidade = parseInt(qtyText, 10) || 0;
+
   const reset = () => {
-    setQuantidade(1);
+    setQtyText('1');
+    setQtyError('');
     setAf('');
   };
 
   const handleAdd = async (e: React.FormEvent) => {
     e.preventDefault();
     e.stopPropagation();
+    if (!qtyText.trim()) {
+      setQtyError('Informe a quantidade.');
+      return;
+    }
     if (quantidade <= 0) {
-      showError('A quantidade deve ser maior que zero.');
+      setQtyError('A quantidade deve ser maior que zero.');
       return;
     }
 
@@ -72,7 +80,7 @@ const QuickAddPartForm: React.FC<QuickAddPartFormProps> = ({ part, company, onDo
   const buttonClass = large ? 'h-11 flex-1 text-sm' : 'h-7 text-xs px-2';
 
   return (
-    <form onSubmit={handleAdd} className="space-y-3 text-left" data-testid="quick-add-part-form">
+    <form onSubmit={handleAdd} noValidate className="space-y-3 text-left" data-testid="quick-add-part-form">
       {!large && (
         <div className="text-xs font-bold text-blue-600 uppercase tracking-wider mb-1">Adicionar à Minha Lista</div>
       )}
@@ -90,11 +98,20 @@ const QuickAddPartForm: React.FC<QuickAddPartFormProps> = ({ part, company, onDo
             type="number"
             inputMode="numeric"
             min="1"
-            value={quantidade}
-            onChange={e => setQuantidade(Math.max(1, parseInt(e.target.value) || 1))}
-            required
-            className={inputClass}
+            value={qtyText}
+            onChange={e => {
+              setQtyText(e.target.value.replace(/\D/g, ''));
+              if (qtyError) setQtyError('');
+            }}
+            aria-invalid={!!qtyError}
+            aria-describedby={qtyError ? `${idPrefix}-qty-error-${part.codigo}` : undefined}
+            className={cn(inputClass, qtyError && 'border-destructive focus-visible:ring-destructive')}
           />
+          {qtyError && (
+            <p id={`${idPrefix}-qty-error-${part.codigo}`} className="text-xs font-medium text-destructive" role="alert">
+              {qtyError}
+            </p>
+          )}
         </div>
 
         <div className="space-y-1">
@@ -116,7 +133,7 @@ const QuickAddPartForm: React.FC<QuickAddPartFormProps> = ({ part, company, onDo
         company={company}
         selectedListId={selectedListId}
         onSelectedListIdChange={setSelectedListId}
-        part={{ codigo: part.codigo, descricao: part.descricao, quantidade, af: af.trim() || undefined }}
+        part={{ codigo: part.codigo, descricao: part.descricao, quantidade: Math.max(1, quantidade), af: af.trim() || undefined }}
         onCreatedAndAdded={() => {
           success();
           reset();
