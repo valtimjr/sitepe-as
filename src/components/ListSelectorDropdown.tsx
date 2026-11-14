@@ -142,10 +142,6 @@ export const ListSelectorDropdown = forwardRef<HTMLDivElement, ListSelectorDropd
     );
   }
 
-  // If there is only one list, we completely hide the dropdown per requirements
-  if (lists.length <= 1 && !isCreatingInline) {
-    return null;
-  }
 
   return (
     <div
