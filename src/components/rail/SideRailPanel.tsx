@@ -23,60 +23,55 @@ const PANELS: Record<Exclude<RailPanel, null>, { title: string; icon: LucideIcon
 };
 
 const EASE_OUT = 'cubic-bezier(0.22, 1, 0.36, 1)';
-const EASE_IN = 'cubic-bezier(0.4, 0, 1, 1)';
+const EASE_IN_OUT = 'cubic-bezier(0.4, 0, 0.2, 1)';
 const PANEL_ID = 'side-rail-panel';
 const TITLE_ID = 'side-rail-panel-title';
+/** Limite de segurança caso alguma animação não termine. */
+const MAX_PHASE_MS = 450;
 
 const prefersReducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-/** Anima `el` saindo da posição/tamanho de `source` (FLIP); `reverse` faz o caminho de volta. */
-const flip = (el: HTMLElement, source: Element, mode: 'uniform' | 'stretch', reverse: boolean) => {
+/**
+ * FLIP pelo centro: `el` sai da posição/tamanho de `source` e chega ao lugar natural
+ * (`reverse` faz o caminho de volta). `target` é o que é medido dentro de `el` (centralizado nele).
+ * A opacidade fica em 1 o tempo todo: parece o mesmo elemento viajando.
+ */
+const flip = (el: HTMLElement, source: Element, reverse: boolean, delay = 0, target: Element = el) => {
   el.getAnimations().forEach(a => a.cancel());
-  const last = el.getBoundingClientRect();
+  const last = target.getBoundingClientRect();
   const first = source.getBoundingClientRect();
-  if (!last.width || !last.height || !first.width || !first.height) return;
+  if (!last.height || !first.height) return null;
 
-  const sy = first.height / last.height;
-  const sx = mode === 'stretch' ? first.width / last.width : sy;
-  const dx = mode === 'stretch' ? first.left - last.left : first.left + first.width / 2 - (last.left + (last.width * sx) / 2);
-  const dy = first.top - last.top;
-  const from = `translate(${dx}px, ${dy}px) scale(${sx}, ${sy})`;
+  const s = first.height / last.height;
+  const dx = first.left + first.width / 2 - (last.left + last.width / 2);
+  const dy = first.top + first.height / 2 - (last.top + last.height / 2);
+  const from = `translate(${dx}px, ${dy}px) scale(${s})`;
 
-  const startOpacity = mode === 'stretch' ? 1 : 0;
-  const frames: Keyframe[] = reverse
-    ? [
-        { transform: 'none', opacity: 1, offset: 0 },
-        { opacity: 1, offset: 0.7 },
-        { transform: from, opacity: startOpacity, offset: 1 },
-      ]
-    : [
-        { transform: from, opacity: startOpacity, offset: 0 },
-        { opacity: 1, offset: 0.3 },
-        { transform: 'none', opacity: 1, offset: 1 },
-      ];
-  el.style.transformOrigin = 'top left';
-  el.animate(frames, {
-    duration: 300,
-    delay: reverse ? 0 : 80,
-    easing: reverse ? EASE_IN : EASE_OUT,
+  el.style.transformOrigin = 'center';
+  return el.animate(reverse ? [{ transform: 'none' }, { transform: from }] : [{ transform: from }, { transform: 'none' }], {
+    duration: reverse ? 320 : 380,
+    delay: reverse ? 0 : delay,
+    easing: reverse ? EASE_IN_OUT : EASE_OUT,
     fill: reverse ? 'forwards' : 'backwards',
   });
 };
+
+const isFiniteAnimation = (a: Animation) => a.effect?.getTiming().iterations !== Infinity;
 
 /** Painel não modal que se expande a partir da barra lateral do computador. */
 const SideRailPanel: React.FC<SideRailPanelProps> = ({ panel, onClose, onLogin, onPhaseChange, getAnchor }) => {
   const { session, profile } = useSession();
   const [shown, setShown] = useState<RailPanel>(null);
   const [phase, setPhase] = useState<RailPhase>('closed');
-  const [cascadeBase, setCascadeBase] = useState('300ms');
+  const [cascadeBase, setCascadeBase] = useState('250ms');
   const phaseRef = useRef(phase);
   const shownRef = useRef(shown);
   const prevRef = useRef<{ phase: RailPhase; shown: RailPanel }>({ phase: 'closed', shown: null });
   const rootRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
-  const bandRef = useRef<HTMLDivElement>(null);
   const iconRef = useRef<HTMLSpanElement>(null);
+  const flipsRef = useRef<Animation[]>([]);
   const titleRef = useRef<HTMLSpanElement>(null);
   phaseRef.current = phase;
   shownRef.current = shown;
@@ -87,7 +82,7 @@ const SideRailPanel: React.FC<SideRailPanelProps> = ({ panel, onClose, onLogin, 
     const isOpen = current === 'opening' || current === 'open';
     if (panel) {
       const isSwitch = isOpen && shownRef.current !== null && shownRef.current !== panel;
-      setCascadeBase(isSwitch ? '120ms' : '300ms');
+      setCascadeBase(isSwitch ? '120ms' : '250ms');
       setShown(panel);
       if (!isOpen) setPhase('opening');
     } else if (current !== 'closed') {
@@ -99,19 +94,32 @@ const SideRailPanel: React.FC<SideRailPanelProps> = ({ panel, onClose, onLogin, 
     onPhaseChange(phase);
   }, [phase, onPhaseChange]);
 
+  // Troca de fase quando as animações terminam de verdade (com limite de segurança)
   useEffect(() => {
-    const reduced = prefersReducedMotion();
-    if (phase === 'opening') {
-      const t = window.setTimeout(() => setPhase('open'), reduced ? 150 : 520);
-      return () => window.clearTimeout(t);
-    }
-    if (phase === 'closing') {
-      const t = window.setTimeout(() => {
+    if (phase !== 'opening' && phase !== 'closing') return;
+    let done = false;
+    const finish = () => {
+      if (done) return;
+      done = true;
+      if (phase === 'opening') {
+        setPhase('open');
+      } else {
         setPhase('closed');
         setShown(null);
-      }, reduced ? 150 : 400);
-      return () => window.clearTimeout(t);
-    }
+      }
+    };
+    const reduced = prefersReducedMotion();
+    const animations = reduced
+      ? []
+      : phase === 'opening'
+        ? flipsRef.current
+        : (rootRef.current?.getAnimations({ subtree: true }) ?? []).filter(isFiniteAnimation);
+    const t = window.setTimeout(finish, reduced ? 150 : MAX_PHASE_MS);
+    if (animations.length) Promise.allSettled(animations.map(a => a.finished)).then(finish);
+    return () => {
+      done = true;
+      window.clearTimeout(t);
+    };
   }, [phase]);
 
   // FLIP: o botão da barra vira o título (e volta a ser o botão ao fechar)
@@ -132,12 +140,17 @@ const SideRailPanel: React.FC<SideRailPanelProps> = ({ panel, onClose, onLogin, 
       }
     }
 
-    if (!anchor || prefersReducedMotion() || !(opened || switched || closing)) return;
+    if (!(opened || switched || closing)) return;
+    flipsRef.current = [];
+    if (!anchor || prefersReducedMotion()) return;
     const label = anchor.querySelector('[data-rail-label]');
     const icon = anchor.querySelector('[data-rail-icon]');
-    if (titleRef.current && label) flip(titleRef.current, label, 'uniform', closing);
-    if (iconRef.current && icon) flip(iconRef.current, icon, 'uniform', closing);
-    if (bandRef.current) flip(bandRef.current, anchor, 'stretch', closing);
+    const iconSvg = iconRef.current?.querySelector('svg');
+    const animations = [
+      iconRef.current && icon && iconSvg ? flip(iconRef.current, icon, closing, 0, iconSvg) : null,
+      titleRef.current && label ? flip(titleRef.current, label, closing, 30) : null,
+    ];
+    flipsRef.current = animations.filter((a): a is Animation => a !== null);
   }, [phase, shown, getAnchor]);
 
   // Foco no primeiro item quando a abertura termina (se o usuário não foi para outro lugar)
@@ -186,7 +199,7 @@ const SideRailPanel: React.FC<SideRailPanelProps> = ({ panel, onClose, onLogin, 
       <div className="rail-panel-bg absolute inset-0 border-r bg-background shadow-xl" aria-hidden="true" />
 
       <div className="relative shrink-0 px-4 pb-3 pt-4">
-        <div ref={bandRef} className="absolute inset-0 border-b bg-background" aria-hidden="true" />
+        <div className="rail-band absolute inset-0 border-b bg-background" aria-hidden="true" />
         <div className="relative flex items-center gap-2">
           <button
             type="button"
@@ -201,10 +214,10 @@ const SideRailPanel: React.FC<SideRailPanelProps> = ({ panel, onClose, onLogin, 
             </span>
             <span
               id={TITLE_ID}
-              className="min-w-0 truncate font-heading text-lg font-bold leading-tight text-primary"
+              className="min-w-0 font-heading text-lg font-bold leading-tight text-primary"
               data-testid="side-rail-panel-title"
             >
-              <span ref={titleRef} className="inline-block">
+              <span ref={titleRef} className="block max-w-full truncate">
                 {title}
               </span>
             </span>

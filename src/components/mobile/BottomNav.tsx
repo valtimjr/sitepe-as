@@ -37,6 +37,10 @@ const BottomNav: React.FC<BottomNavProps> = ({ layout = 'bottom' }) => {
   const closeRailPanel = useCallback(() => setRailPanel(null), [setRailPanel]);
   const openLogin = useCallback(() => setIsLoginOpen(true), []);
   const railHidden = isRail && (railPhase === 'opening' || railPhase === 'open');
+  // O botão de origem continua marcado durante o fechamento, até o painel avisar "closed"
+  const lastRailPanelRef = useRef<RailPanel>(null);
+  if (railPanel) lastRailPanelRef.current = railPanel;
+  const railAnchor = railPanel ?? (railPhase !== 'closed' ? lastRailPanelRef.current : null);
 
   const tabs: Tab[] = [
     { key: 'home', label: 'Início', icon: Home, path: `/${company}` },
@@ -119,7 +123,7 @@ const BottomNav: React.FC<BottomNavProps> = ({ layout = 'bottom' }) => {
                 aria-controls={opensPanel ? 'side-rail-panel' : undefined}
                 aria-hidden={railHidden ? true : undefined}
                 tabIndex={railHidden ? -1 : undefined}
-                data-rail-anchor={isRail && tab.key === railPanel ? 'true' : undefined}
+                data-rail-anchor={isRail && tab.key === railAnchor ? 'true' : undefined}
                 style={isRail ? ({ '--i': index } as React.CSSProperties) : undefined}
                 data-testid={`${isRail ? 'side-rail' : 'bottom-nav'}-${tab.key}`}
                 className={cn(

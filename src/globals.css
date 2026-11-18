@@ -189,14 +189,25 @@
     animation-delay: calc(var(--i, 0) * 30ms);
     pointer-events: none;
   }
-  [data-rail-state="opening"] .rail-icon[data-rail-anchor="true"],
-  [data-rail-state="open"] .rail-icon[data-rail-anchor="true"] {
-    animation-delay: 80ms;
-    animation-duration: 120ms;
-  }
   [data-rail-state="closing"] .rail-icon {
     @apply animate-rail-icon-in;
     animation-delay: calc(150ms + var(--i, 0) * 30ms);
+  }
+  /* Botão de origem: o fundo só faz fade; o ícone e o texto "viajam" até o título (FLIP) */
+  .rail-icon[data-rail-anchor="true"] {
+    --rail-slide: 0px;
+  }
+  [data-rail-state="opening"] .rail-icon[data-rail-anchor="true"] :is([data-rail-icon], [data-rail-label]),
+  [data-rail-state="open"] .rail-icon[data-rail-anchor="true"] :is([data-rail-icon], [data-rail-label]),
+  [data-rail-state="closing"] .rail-icon[data-rail-anchor="true"] :is([data-rail-icon], [data-rail-label]) {
+    visibility: hidden;
+  }
+  /* Faixa do cabeçalho: só fade, junto com a linha de baixo */
+  .rail-band {
+    @apply animate-rail-fade-in;
+  }
+  [data-rail-panel][data-state="closing"] .rail-band {
+    @apply animate-rail-fade-out;
   }
 
   @media (prefers-reduced-motion: reduce) {
@@ -211,15 +222,17 @@
       animation-delay: 0ms;
     }
     [data-rail-state="opening"] .rail-icon,
-    [data-rail-state="open"] .rail-icon,
-    [data-rail-state="opening"] .rail-icon[data-rail-anchor="true"],
-    [data-rail-state="open"] .rail-icon[data-rail-anchor="true"] {
+    [data-rail-state="open"] .rail-icon {
       @apply animate-rail-fade-out;
       animation-delay: 0ms;
     }
     [data-rail-state="closing"] .rail-icon {
       @apply animate-rail-fade-in;
       animation-delay: 0ms;
+    }
+    /* Sem FLIP: o botão de origem não fica escondido */
+    [data-rail-state] .rail-icon[data-rail-anchor="true"] :is([data-rail-icon], [data-rail-label]) {
+      visibility: visible;
     }
   }
 

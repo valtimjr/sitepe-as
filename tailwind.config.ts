@@ -98,12 +98,13 @@ export default {
           from: { opacity: "1", transform: "translateY(0)" },
           to: { opacity: "0", transform: "translateY(-8px)" },
         },
+        // --rail-slide: 0px no botão de origem (o fundo só faz fade, sem deslizar)
         "rail-icon-out": {
           from: { opacity: "1", transform: "translateX(0)" },
-          to: { opacity: "0", transform: "translateX(-12px)" },
+          to: { opacity: "0", transform: "translateX(var(--rail-slide, -12px))" },
         },
         "rail-icon-in": {
-          from: { opacity: "0", transform: "translateX(-12px)" },
+          from: { opacity: "0", transform: "translateX(var(--rail-slide, -12px))" },
           to: { opacity: "1", transform: "translateX(0)" },
         },
         "rail-fade-in": {

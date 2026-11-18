@@ -68,6 +68,9 @@ test.describe('Painel que se expande da barra lateral (computador)', () => {
     await expect(panel).toBeHidden();
     await expect(catalogButton).toBeFocused();
     await expect(catalogButton).toHaveAttribute('aria-expanded', 'false');
+    // O ícone e o texto reais do botão voltam a aparecer depois que o título "pousa" nele
+    await expect(catalogButton.locator('[data-rail-label]')).toBeVisible();
+    expect(await catalogButton.locator('[data-rail-label]').evaluate(el => getComputedStyle(el).visibility)).toBe('visible');
 
     await catalogButton.click();
     await page.getByTestId('side-rail-panel-close').click();
