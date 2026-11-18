@@ -128,25 +128,48 @@ const BottomNav: React.FC<BottomNavProps> = ({ layout = 'bottom' }) => {
                 data-testid={`${isRail ? 'side-rail' : 'bottom-nav'}-${tab.key}`}
                 className={cn(
                   'relative flex w-full flex-col items-center justify-center gap-0.5 rounded-none text-[11px] font-medium transition-colors duration-150',
-                  isRail && 'rail-icon',
-                  isRail ? 'h-[4.5rem] hover:bg-muted/60' : 'h-full active:bg-muted',
-                  isActive ? 'bg-primary/10 text-primary hover:bg-primary/10' : 'text-muted-foreground',
+                  isRail ? 'rail-icon group h-[4.5rem] hover:z-10 focus-visible:z-10' : 'h-full active:bg-muted',
+                  isActive ? 'text-primary' : 'text-muted-foreground',
+                  isActive && !isRail && 'bg-primary/10',
                 )}
               >
-                <span
-                  className={cn(
-                    'absolute bg-primary transition-opacity duration-200',
-                    isRail ? 'inset-y-0 left-0 w-1' : 'inset-x-0 top-0 h-0.5',
-                    isActive ? 'opacity-100' : 'opacity-0',
-                  )}
-                  aria-hidden="true"
-                />
-                <span className="flex h-7 items-center justify-center">
-                  <Icon className={cn('h-5 w-5', isActive && 'stroke-[2.5]')} data-rail-icon="" />
-                </span>
-                <span className="leading-tight truncate max-w-full px-0.5" data-rail-label="">
-                  {tab.label}
-                </span>
+                {isRail ? (
+                  // "Cartão" que sobe no hover; o botão parado continua sendo a área clicável
+                  <span
+                    className={cn(
+                      'rail-tile pointer-events-none absolute inset-y-0 inset-x-1 flex flex-col items-center justify-center gap-0.5',
+                      isActive ? 'bg-primary/10' : 'group-hover:bg-muted/60',
+                    )}
+                  >
+                    <span
+                      className={cn(
+                        'absolute inset-y-0 left-0 w-1 bg-primary transition-opacity duration-200',
+                        isActive ? 'opacity-100' : 'opacity-0',
+                      )}
+                      aria-hidden="true"
+                    />
+                    <span className="flex h-7 items-center justify-center">
+                      <Icon className={cn('h-5 w-5', isActive && 'stroke-[2.5]')} data-rail-icon="" />
+                    </span>
+                    <span className="leading-tight truncate max-w-full px-0.5" data-rail-label="">
+                      {tab.label}
+                    </span>
+                  </span>
+                ) : (
+                  <>
+                    <span
+                      className={cn(
+                        'absolute inset-x-0 top-0 h-0.5 bg-primary transition-opacity duration-200',
+                        isActive ? 'opacity-100' : 'opacity-0',
+                      )}
+                      aria-hidden="true"
+                    />
+                    <span className="flex h-7 items-center justify-center">
+                      <Icon className={cn('h-5 w-5', isActive && 'stroke-[2.5]')} />
+                    </span>
+                    <span className="leading-tight truncate max-w-full px-0.5">{tab.label}</span>
+                  </>
+                )}
               </button>
             </li>
           );

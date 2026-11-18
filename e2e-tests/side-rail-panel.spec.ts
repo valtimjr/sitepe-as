@@ -97,6 +97,20 @@ test.describe('Painel que se expande da barra lateral (computador)', () => {
     await expect(panel.getByRole('link', { name: /Freios/ })).toBeVisible();
   });
 
+  test('o botão sobe e cresce ao passar o mouse, exceto com "reduzir movimento"', async ({ page }) => {
+    const home = page.getByTestId('side-rail-home');
+    const tile = home.locator('.rail-tile');
+    expect(await tile.evaluate(el => getComputedStyle(el).transform)).toBe('none');
+
+    await home.hover();
+    await expect.poll(() => tile.evaluate(el => getComputedStyle(el).transform)).not.toBe('none');
+
+    await page.mouse.move(1100, 600);
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await home.hover();
+    await expect.poll(() => tile.evaluate(el => getComputedStyle(el).transform)).toBe('none');
+  });
+
   test('com "reduzir movimento" a cascata não tem atraso', async ({ page }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.getByTestId('side-rail-catalog').click();

@@ -202,6 +202,18 @@
   [data-rail-state="closing"] .rail-icon[data-rail-anchor="true"] :is([data-rail-icon], [data-rail-label]) {
     visibility: hidden;
   }
+  /* Hover "Dock": o cartão do botão sobe, cresce e ganha sombra (só com o painel fechado) */
+  .rail-tile {
+    transition: transform 300ms ease-out, box-shadow 300ms ease-out, background-color 150ms;
+  }
+  [data-rail-state="closed"] .rail-icon:hover .rail-tile,
+  [data-rail-state="closed"] .rail-icon:focus-visible .rail-tile {
+    @apply shadow-lg;
+    transform: translateY(-4px) scale(1.06);
+  }
+  [data-rail-state="closed"] .rail-icon:active .rail-tile {
+    transform: translateY(-2px) scale(1.02);
+  }
   /* Faixa do cabeçalho: só fade, junto com a linha de baixo */
   .rail-band {
     @apply animate-rail-fade-in;
@@ -233,6 +245,10 @@
     /* Sem FLIP: o botão de origem não fica escondido */
     [data-rail-state] .rail-icon[data-rail-anchor="true"] :is([data-rail-icon], [data-rail-label]) {
       visibility: visible;
+    }
+    /* Hover sem crescer nem subir: só fundo e sombra */
+    [data-rail-state] .rail-icon .rail-tile {
+      transform: none !important;
     }
   }
 
