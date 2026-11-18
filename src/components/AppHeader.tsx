@@ -37,7 +37,7 @@ export const isTypingTarget = (target: EventTarget | null) => {
 
 const AppHeader: React.FC = () => {
   const { session, isLoading, profile } = useSession();
-  const { company, branding } = useCompany();
+  const { company } = useCompany();
   const navigate = useNavigate();
   const location = useLocation();
   const [query, setQuery] = useState('');
@@ -176,9 +176,6 @@ const AppHeader: React.FC = () => {
           )}
           <Link to={`/${company}`} className="flex items-center gap-2.5 h-7 sm:h-8 lg:h-9 shrink-0" aria-label="Página Inicial">
             <img src="/Banner.png" alt="AutoBoard" className="h-full w-auto object-contain" />
-            <span className="hidden lg:inline font-heading text-sm font-extrabold uppercase tracking-wide text-primary">
-              {branding.name}
-            </span>
           </Link>
         </div>
 
