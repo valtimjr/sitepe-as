@@ -186,9 +186,7 @@ const SideRailPanel: React.FC<SideRailPanelProps> = ({ panel, onClose, onLogin, 
       <div className="rail-panel-bg absolute inset-0 border-r bg-background shadow-xl" aria-hidden="true" />
 
       <div className="relative shrink-0 px-4 pb-3 pt-4">
-        <div ref={bandRef} className="absolute inset-0 bg-primary/10" aria-hidden="true">
-          <span className="absolute inset-y-0 left-0 w-1 bg-primary" />
-        </div>
+        <div ref={bandRef} className="absolute inset-0 border-b bg-background" aria-hidden="true" />
         <div className="relative flex items-center gap-2">
           <button
             type="button"
@@ -198,10 +196,14 @@ const SideRailPanel: React.FC<SideRailPanelProps> = ({ panel, onClose, onLogin, 
             className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
             data-testid="side-rail-panel-title-button"
           >
-            <span ref={iconRef} className="flex h-7 w-7 shrink-0 items-center justify-center text-primary">
-              <Icon className="h-6 w-6 stroke-[2.5]" />
+            <span ref={iconRef} className="flex h-6 w-6 shrink-0 items-center justify-center text-primary">
+              <Icon className="h-5 w-5 stroke-[2.25]" />
             </span>
-            <span id={TITLE_ID} className="page-title min-w-0 truncate" data-testid="side-rail-panel-title">
+            <span
+              id={TITLE_ID}
+              className="min-w-0 truncate font-heading text-lg font-bold leading-tight text-primary"
+              data-testid="side-rail-panel-title"
+            >
               <span ref={titleRef} className="inline-block">
                 {title}
               </span>
@@ -221,7 +223,7 @@ const SideRailPanel: React.FC<SideRailPanelProps> = ({ panel, onClose, onLogin, 
         </div>
         {subtitle && (
           <p
-            className="rail-cascade relative mt-1 truncate pl-[2.375rem] text-sm text-muted-foreground"
+            className="rail-cascade relative mt-1 truncate pl-[2.125rem] text-sm text-muted-foreground"
             style={{ '--i': 0 } as React.CSSProperties}
           >
             {subtitle}
