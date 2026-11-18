@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
-import { LogIn, Settings, LogOut, User as UserIcon, Menu, Search, List, ClipboardList, Database, Clock, CalendarDays, ChevronRight, MoreVertical, Loader2, Wifi, WifiOff } from 'lucide-react';
+import { LogIn, Settings, LogOut, User as UserIcon, Menu, Search, List, ClipboardList, Database, Clock, CalendarDays, ChevronRight, MoreVertical, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Label } from '@/components/ui/label';
@@ -384,15 +384,13 @@ const AppHeader: React.FC = () => {
           {/* Indicador de Status do Supabase Ao Vivo */}
           <Tooltip>
             <TooltipTrigger asChild>
-              <div className="flex items-center gap-1.5 p-1.5 lg:px-2.5 lg:py-1 rounded-full lg:border lg:bg-muted/40 text-[11px] font-semibold cursor-help select-none shrink-0" aria-label={supabaseStatus === 'online' ? 'Conectado' : supabaseStatus === 'offline' ? 'Sem conexão' : 'Verificando conexão'}>
+              <div className="flex items-center p-1.5 rounded-full cursor-help select-none shrink-0" aria-label={supabaseStatus === 'online' ? 'Conectado' : supabaseStatus === 'offline' ? 'Sem conexão' : 'Verificando conexão'}>
                 {supabaseStatus === 'online' && (
                   <>
                     <span className="relative flex h-2 w-2">
                       <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
                       <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
                     </span>
-                    <Wifi className="hidden lg:block h-3.5 w-3.5 text-emerald-500" />
-                    <span className="text-emerald-600 dark:text-emerald-400 hidden lg:inline">Conectado</span>
                   </>
                 )}
                 {supabaseStatus === 'offline' && (
@@ -400,15 +398,10 @@ const AppHeader: React.FC = () => {
                     <span className="relative flex h-2 w-2">
                       <span className="relative inline-flex rounded-full h-2 w-2 bg-destructive"></span>
                     </span>
-                    <WifiOff className="hidden lg:block h-3.5 w-3.5 text-destructive animate-pulse" />
-                    <span className="text-destructive font-bold text-xs hidden lg:inline">Sem Conexão</span>
                   </>
                 )}
                 {supabaseStatus === 'checking' && (
-                  <>
-                    <Loader2 className="h-3 w-3 text-amber-500 animate-spin" />
-                    <span className="text-amber-600 dark:text-amber-400 hidden lg:inline">Verificando...</span>
-                  </>
+                  <Loader2 className="h-3 w-3 text-amber-500 animate-spin" />
                 )}
               </div>
             </TooltipTrigger>
