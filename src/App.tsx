@@ -65,17 +65,24 @@ const PageLoader = () => (
 
 const CompanyLayout = () => {
   const isCompact = useIsCompact();
-  const { isMoreOpen, setMoreOpen, setSearchOpen } = useMobileNav();
+  const { isMoreOpen, setMoreOpen, setSearchOpen, setRailPanel } = useMobileNav();
   const { pathname, search, hash } = useLocation();
   const { company } = useParams<{ company: string }>();
   useAndroidBackButton();
   usePartsCatalogSync(DEFAULT_COMPANY);
 
-  // Fecha o "Mais" e a busca ao navegar
+  // Fecha o "Mais", a busca e o painel da barra lateral ao navegar
   useEffect(() => {
     setMoreOpen(false);
     setSearchOpen(false);
-  }, [pathname, setMoreOpen, setSearchOpen]);
+    setRailPanel(null);
+  }, [pathname, setMoreOpen, setSearchOpen, setRailPanel]);
+
+  // Ao passar para o celular, o painel da barra lateral some; ao passar para o computador, o "Mais" do celular fecha
+  useEffect(() => {
+    if (isCompact) setRailPanel(null);
+    else setMoreOpen(false);
+  }, [isCompact, setRailPanel, setMoreOpen]);
 
   // Só existe a Usina Vale: qualquer outro prefixo (ex.: /citrosuco/...) é redirecionado
   if (company !== DEFAULT_COMPANY) {
@@ -98,9 +105,9 @@ const CompanyLayout = () => {
       </div>
       <WelcomeModal />
       <CookieConsentBanner />
-      <MobileMoreDrawer open={isMoreOpen} onOpenChange={setMoreOpen} />
       {isCompact && (
         <>
+          <MobileMoreDrawer open={isMoreOpen} onOpenChange={setMoreOpen} />
           <BottomNav />
           <MobileSearchOverlay />
         </>

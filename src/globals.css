@@ -162,6 +162,67 @@
     @apply inline-flex h-5 min-w-5 items-center justify-center rounded-none border bg-muted px-1 font-mono text-[10px] font-semibold text-muted-foreground;
   }
 
+  /* Painel que se expande da barra lateral (computador) */
+  .rail-panel-bg {
+    @apply animate-rail-expand;
+    will-change: clip-path, opacity;
+  }
+  [data-rail-panel][data-state="open"] .rail-panel-bg {
+    will-change: auto;
+  }
+  [data-rail-panel][data-state="closing"] .rail-panel-bg {
+    @apply animate-rail-collapse;
+  }
+  /* Cascata: --i é a posição do item; só os 10 primeiros recebem atraso */
+  .rail-cascade {
+    @apply animate-cascade-in;
+    animation-delay: calc(min(var(--i, 0), 10) * 40ms + var(--cascade-base, 300ms));
+  }
+  [data-rail-panel][data-state="closing"] .rail-cascade {
+    @apply animate-cascade-out;
+    animation-delay: calc(max(0, min(var(--n, 10), 10) - 1 - var(--i, 0)) * 25ms);
+  }
+  /* Ícones da barra somem em sequência enquanto o painel está aberto */
+  [data-rail-state="opening"] .rail-icon,
+  [data-rail-state="open"] .rail-icon {
+    @apply animate-rail-icon-out;
+    animation-delay: calc(var(--i, 0) * 30ms);
+    pointer-events: none;
+  }
+  [data-rail-state="opening"] .rail-icon[data-rail-anchor="true"],
+  [data-rail-state="open"] .rail-icon[data-rail-anchor="true"] {
+    animation-delay: 80ms;
+    animation-duration: 120ms;
+  }
+  [data-rail-state="closing"] .rail-icon {
+    @apply animate-rail-icon-in;
+    animation-delay: calc(150ms + var(--i, 0) * 30ms);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .rail-panel-bg,
+    .rail-cascade {
+      @apply animate-rail-fade-in;
+      animation-delay: 0ms;
+    }
+    [data-rail-panel][data-state="closing"] .rail-panel-bg,
+    [data-rail-panel][data-state="closing"] .rail-cascade {
+      @apply animate-rail-fade-out;
+      animation-delay: 0ms;
+    }
+    [data-rail-state="opening"] .rail-icon,
+    [data-rail-state="open"] .rail-icon,
+    [data-rail-state="opening"] .rail-icon[data-rail-anchor="true"],
+    [data-rail-state="open"] .rail-icon[data-rail-anchor="true"] {
+      @apply animate-rail-fade-out;
+      animation-delay: 0ms;
+    }
+    [data-rail-state="closing"] .rail-icon {
+      @apply animate-rail-fade-in;
+      animation-delay: 0ms;
+    }
+  }
+
   /* From Uiverse.io by krlozCJ - Login Button Animation */
   .login-btn-container {
     position: relative;

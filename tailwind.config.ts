@@ -79,10 +79,53 @@ export default {
             height: "0",
           },
         },
+        // Fundo do painel da barra lateral: nasce nos 96 px da barra e cresce para a direita
+        "rail-expand": {
+          "0%": { clipPath: "inset(0 calc(100% - 96px) 0 0)", opacity: "0" },
+          "45%": { opacity: "1" },
+          "100%": { clipPath: "inset(0 0 0 0)", opacity: "1" },
+        },
+        "rail-collapse": {
+          "0%": { clipPath: "inset(0 0 0 0)", opacity: "1" },
+          "70%": { opacity: "1" },
+          "100%": { clipPath: "inset(0 calc(100% - 96px) 0 0)", opacity: "0" },
+        },
+        "cascade-in": {
+          from: { opacity: "0", transform: "translateY(-8px)" },
+          to: { opacity: "1", transform: "translateY(0)" },
+        },
+        "cascade-out": {
+          from: { opacity: "1", transform: "translateY(0)" },
+          to: { opacity: "0", transform: "translateY(-8px)" },
+        },
+        "rail-icon-out": {
+          from: { opacity: "1", transform: "translateX(0)" },
+          to: { opacity: "0", transform: "translateX(-12px)" },
+        },
+        "rail-icon-in": {
+          from: { opacity: "0", transform: "translateX(-12px)" },
+          to: { opacity: "1", transform: "translateX(0)" },
+        },
+        "rail-fade-in": {
+          from: { opacity: "0" },
+          to: { opacity: "1" },
+        },
+        "rail-fade-out": {
+          from: { opacity: "1" },
+          to: { opacity: "0" },
+        },
       },
       animation: {
         "accordion-down": "accordion-down 0.2s ease-out",
         "accordion-up": "accordion-up 0.2s ease-out",
+        "rail-expand": "rail-expand 320ms cubic-bezier(0.22, 1, 0.36, 1) both",
+        "rail-collapse": "rail-collapse 380ms cubic-bezier(0.4, 0, 1, 1) both",
+        "cascade-in": "cascade-in 260ms cubic-bezier(0.22, 1, 0.36, 1) both",
+        "cascade-out": "cascade-out 150ms cubic-bezier(0.4, 0, 1, 1) both",
+        "rail-icon-out": "rail-icon-out 200ms cubic-bezier(0.4, 0, 1, 1) both",
+        "rail-icon-in": "rail-icon-in 220ms cubic-bezier(0.22, 1, 0.36, 1) both",
+        "rail-fade-in": "rail-fade-in 150ms ease-out both",
+        "rail-fade-out": "rail-fade-out 150ms ease-in both",
       },
     },
   },
