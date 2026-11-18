@@ -48,9 +48,9 @@ export type { ServiceOrderData, DailyApontamento as Apontamento, MonthlyApontame
 export interface Part extends SupabasePart {}
 export interface Af extends SupabaseAf {}
 
-// Helper to get table name based on company
-const getPartsTable = (company: CompanyType) => company === 'citrosuco' ? 'parts_citrosuco' : 'parts';
-const getAfsTable = (company: CompanyType) => company === 'citrosuco' ? 'afs_citrosuco' : 'afs';
+// Tabelas fixas (só Usina Vale)
+const getPartsTable = (_company: CompanyType) => 'parts' as const;
+const getAfsTable = (_company: CompanyType) => 'afs' as const;
 
 // --- Visitor Mode Service Orders (Flat List) ---
 
@@ -183,17 +183,11 @@ export const updateSimplePartItem = async (item: any) => {
 };
 
 export const deleteSimplePartItem = async (id: string) => {
-  const companies: CompanyType[] = ['usina_vale', 'citrosuco'];
-  for (const company of companies) {
-    const data = await getListsData(company);
-    const activeList = data.lists.find(l => l.id === data.activeListId);
-    if (activeList) {
-      const index = activeList.items.findIndex(item => item.id === id);
-      if (index !== -1) {
-        await deleteItemFromActiveList(company, id);
-        return;
-      }
-    }
+  const company: CompanyType = 'usina_vale';
+  const data = await getListsData(company);
+  const activeList = data.lists.find(l => l.id === data.activeListId);
+  if (activeList?.items.some(item => item.id === id)) {
+    await deleteItemFromActiveList(company, id);
   }
 };
 

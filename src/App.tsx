@@ -2,9 +2,9 @@ import { Toaster } from "@/components/ui/toaster";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { BrowserRouter, Routes, Route, Navigate, Outlet, useLocation } from "react-router-dom";
+import { BrowserRouter, Routes, Route, Navigate, Outlet, useLocation, useParams } from "react-router-dom";
 import { lazy, Suspense, useEffect } from "react";
-import { Loader2 } from "lucide-react";
+import { Skeleton } from "@/components/ui/skeleton";
 import Index from "./pages/Index";
 import NotFound from "./pages/NotFound";
 import SearchParts from "./pages/SearchParts";
@@ -26,7 +26,7 @@ import AppHeader from "./components/AppHeader";
 import CookieConsentBanner from "./components/CookieConsentBanner";
 import { useOfflineSync } from "./hooks/useOfflineSync";
 import WelcomeModal from "./components/WelcomeModal";
-import { CompanyProvider } from "./context/CompanyContext";
+import { CompanyProvider, DEFAULT_COMPANY } from "./context/CompanyContext";
 import { MobileNavProvider, useMobileNav } from "./context/MobileNavContext";
 import { useIsCompact } from "./hooks/use-compact";
 import { useAndroidBackButton } from "./hooks/useAndroidBackButton";
@@ -41,16 +41,32 @@ const queryClient = new QueryClient();
 const DatabaseManagerPage = lazy(() => import("./pages/DatabaseManagerPage"));
 const AdminReportPage = lazy(() => import("./pages/AdminReportPage"));
 
+/** Esqueleto genérico de página (título, resumo e linhas). */
 const PageLoader = () => (
-  <div className="flex min-h-[50vh] items-center justify-center">
-    <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
+  <div className="page-shell space-y-4" aria-label="Carregando página" data-testid="page-loader">
+    <div className="space-y-2">
+      <Skeleton className="h-7 w-64 rounded-none" />
+      <Skeleton className="h-4 w-80 rounded-none" />
+    </div>
+    <div className="flat-card divide-y">
+      {Array.from({ length: 6 }).map((_, i) => (
+        <div key={i} className="flex items-center gap-3 p-3">
+          <Skeleton className="h-10 w-10 rounded-none" />
+          <div className="flex-1 space-y-1.5">
+            <Skeleton className="h-4 w-1/3 rounded-none" />
+            <Skeleton className="h-3 w-2/3 rounded-none" />
+          </div>
+        </div>
+      ))}
+    </div>
   </div>
 );
 
 const CompanyLayout = () => {
   const isCompact = useIsCompact();
   const { isMoreOpen, setMoreOpen, setSearchOpen } = useMobileNav();
-  const { pathname } = useLocation();
+  const { pathname, search, hash } = useLocation();
+  const { company } = useParams<{ company: string }>();
   useAndroidBackButton();
 
   // Fecha o "Mais" e a busca ao navegar
@@ -59,22 +75,31 @@ const CompanyLayout = () => {
     setSearchOpen(false);
   }, [pathname, setMoreOpen, setSearchOpen]);
 
+  // Só existe a Usina Vale: qualquer outro prefixo (ex.: /citrosuco/...) é redirecionado
+  if (company !== DEFAULT_COMPANY) {
+    const rest = pathname.replace(/^\/[^/]+/, "");
+    return <Navigate to={`/${DEFAULT_COMPANY}${rest}${search}${hash}`} replace />;
+  }
+
   return (
     <>
       <AppHeader />
-      <div className={isCompact ? "pb-bottom-nav" : undefined}>
-        <PullToRefresh enabled={isCompact}>
-          <Suspense fallback={<PageLoader />}>
-            <Outlet />
-          </Suspense>
-        </PullToRefresh>
+      <div className={isCompact ? "pb-bottom-nav" : "flex"}>
+        {!isCompact && <BottomNav layout="rail" />}
+        <div className="min-w-0 flex-1">
+          <PullToRefresh enabled={isCompact}>
+            <Suspense fallback={<PageLoader />}>
+              <Outlet />
+            </Suspense>
+          </PullToRefresh>
+        </div>
       </div>
       <WelcomeModal />
       <CookieConsentBanner />
+      <MobileMoreDrawer open={isMoreOpen} onOpenChange={setMoreOpen} />
       {isCompact && (
         <>
           <BottomNav />
-          <MobileMoreDrawer open={isMoreOpen} onOpenChange={setMoreOpen} />
           <MobileSearchOverlay />
         </>
       )}

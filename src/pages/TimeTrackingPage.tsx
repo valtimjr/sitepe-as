@@ -1,8 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
 import { addMonths, eachDayOfInterval, endOfMonth, format, getDay, startOfMonth, subMonths } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
-import { ArrowLeft, ArrowRight, CalendarCheck, CalendarDays, ChevronLeft, Clock3, Copy, Eraser, FileDown, Loader2, MoreHorizontal, Plus, Trash2 } from 'lucide-react';
+import { ArrowLeft, ArrowRight, CalendarCheck, CalendarDays, Clock, Clock3, Copy, Eraser, FileDown, Loader2, MoreHorizontal, Plus, Trash2 } from 'lucide-react';
 import { MadeWithDyad } from '@/components/made-with-dyad';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -41,7 +40,6 @@ interface DesktopProps {
 }
 
 const DesktopTimesheet: React.FC<DesktopProps> = ({ currentDate, onMonthChange, timesheet: t }) => {
-  const { company } = useCompany();
   const [otherDay, setOtherDay] = useState<Date | null>(null);
   const [confirmFillDay, setConfirmFillDay] = useState<Date | null>(null);
 
@@ -75,18 +73,19 @@ const DesktopTimesheet: React.FC<DesktopProps> = ({ currentDate, onMonthChange, 
   };
 
   return (
-    <div className="min-h-screen flex flex-col items-center p-4 bg-background text-foreground bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-primary/5 via-background to-background">
-      <div className="w-full max-w-4xl">
-        <div className="flex justify-between items-center mb-4 mt-8">
+    <div className="page-shell max-w-5xl">
+      <div className="w-full">
+        <div className="flex justify-between items-center mb-6">
           <div className="flex flex-col items-start">
-            <h1 className="text-4xl font-extrabold text-primary dark:text-primary flex flex-col items-start gap-1">
-              <div className="flex items-center gap-3">
-                <img src="/icons/tela_inicial/10.png" alt="" className="h-16 w-auto object-contain" />
-                Apontamento de Horas
+            <div className="flex items-center gap-3">
+              <span className="icon-tile h-12 w-12">
+                <Clock className="h-6 w-6" />
+              </span>
+              <div>
+                <h1 className="page-title">Apontamento de Horas</h1>
+                <p className="page-summary">{t.employeeHeader} · {t.brandingName}</p>
               </div>
-              <span className="text-xl font-bold opacity-80 ml-16">{t.brandingName}</span>
-            </h1>
-            <p className="text-lg font-semibold text-foreground/70 mt-1">{t.employeeHeader}</p>
+            </div>
             {t.userId && (
               <div className="flex items-center space-x-2 mt-3 bg-primary/5 px-3 py-1.5 rounded-lg border border-primary/10 w-fit">
                 <Checkbox
@@ -104,8 +103,8 @@ const DesktopTimesheet: React.FC<DesktopProps> = ({ currentDate, onMonthChange, 
           <a href="https://escala.eletricarpm.com.br" target="_blank" rel="noopener noreferrer">
             <Tooltip>
               <TooltipTrigger asChild>
-                <Button variant="ghost" className="h-16 w-16 !p-0 [&>svg]:!h-16 [&>svg]:!w-16" aria-label="Visualizar Escala Anual">
-                  <CalendarDays className="h-16 w-16 text-primary" />
+                <Button variant="outline" className="rounded-none" aria-label="Visualizar Escala Anual">
+                  <CalendarDays className="h-4 w-4 mr-2" /> Escala Anual
                 </Button>
               </TooltipTrigger>
               <TooltipContent>Visualizar Escala Anual</TooltipContent>
@@ -113,7 +112,7 @@ const DesktopTimesheet: React.FC<DesktopProps> = ({ currentDate, onMonthChange, 
           </a>
         </div>
 
-        <Card className="mb-4">
+        <Card className="mb-4 rounded-none shadow-sm">
           <CardHeader>
             <CardTitle className="text-xl">Gerar Escala Automática</CardTitle>
           </CardHeader>
@@ -159,7 +158,7 @@ const DesktopTimesheet: React.FC<DesktopProps> = ({ currentDate, onMonthChange, 
           </CardContent>
         </Card>
 
-        <Card className="mb-8">
+        <Card className="mb-8 rounded-none shadow-sm">
           <CardHeader className="flex flex-col space-y-2">
             <div className="flex items-center justify-between">
               <Button variant="ghost" onClick={() => onMonthChange('prev')} size="icon" aria-label="Mês anterior">
@@ -334,13 +333,6 @@ const DesktopTimesheet: React.FC<DesktopProps> = ({ currentDate, onMonthChange, 
         </Card>
       </div>
 
-      <div className="flex justify-center mt-8 mb-8">
-        <Link to={`/${company}`}>
-          <Button variant="outline" className="flex items-center gap-2">
-            <ChevronLeft className="h-4 w-4" /> Voltar ao Início
-          </Button>
-        </Link>
-      </div>
 
       <MadeWithDyad />
 

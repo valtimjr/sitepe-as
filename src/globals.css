@@ -139,98 +139,27 @@
 }
 
 @layer components {
-  /* Classe utilitária para centralização vertical perfeita em elementos de 24px (h-6) */
-  /* Removida a classe day-center que não funcionou */
-  
-  .animated-card {
-    transition: transform 0.4s ease;
+  /* Padrão de página (mesma linguagem do celular): cantos retos, borda e sombra leve */
+  .page-shell {
+    @apply mx-auto w-full max-w-6xl px-4 py-4 lg:px-8 lg:py-8;
   }
-  .animated-card:hover {
-    cursor: pointer;
-    transform: scale(0.97);
+  .page-title {
+    @apply font-heading text-xl font-extrabold leading-tight text-primary lg:text-2xl;
   }
-  .animated-card:active {
-    transform: scale(0.9);
+  .page-summary {
+    @apply mt-0.5 text-sm text-muted-foreground;
   }
-  .animated-card .card-content-wrapper {
-    transition: transform 0.4s ease;
+  .section-label {
+    @apply text-[11px] font-bold uppercase tracking-wider text-muted-foreground;
   }
-  .animated-card:hover .card-content-wrapper {
-    transform: scale(0.96);
+  .flat-card {
+    @apply rounded-none border bg-card shadow-sm;
   }
-
-  /* From Uiverse.io by krlozCJ */
-  .uiverse-search-container {
-    position: relative;
-    --size-button: 32px;
-    color: white;
+  .icon-tile {
+    @apply flex h-10 w-10 shrink-0 items-center justify-center rounded-none bg-primary/10 text-primary;
   }
-
-  .uiverse-search-input {
-    padding-left: var(--size-button);
-    height: var(--size-button);
-    font-size: 13px;
-    border: none;
-    color: #000;
-    outline: none;
-    width: 32px; /* Fallback fix for Firefox */
-    width: var(--size-button);
-    transition: width 0.3s ease, background-color 0.3s ease, box-shadow 0.3s ease;
-    background-color: #eff6ff; /* Soft blue (blue-50) */
-    box-shadow: 1px 1px 2px rgba(0,0,0,0.1);
-    border-radius: 50px;
-    cursor: pointer;
-  }
-
-  .uiverse-search-input:focus,
-  .uiverse-search-input.expanded {
-    width: 135px;
-    cursor: text;
-    background-color: #dbeafe; /* Slightly deeper soft blue on focus (blue-100) */
-    box-shadow: inset 1px 1px 2px rgba(0,0,0,0.1);
-  }
-
-  @media (min-width: 640px) {
-    .uiverse-search-input:focus,
-    .uiverse-search-input.expanded {
-      width: 220px;
-    }
-  }
-
-  .uiverse-search-input::placeholder {
-    color: #64748b;
-    opacity: 0;
-    transition: opacity 0.3s ease;
-  }
-
-  .uiverse-search-input:focus::placeholder,
-  .uiverse-search-input.expanded::placeholder {
-    opacity: 1;
-  }
-
-  .uiverse-search-input:focus + .uiverse-search-icon,
-  .uiverse-search-input.expanded + .uiverse-search-icon {
-    pointer-events: all;
-    cursor: pointer;
-  }
-
-  .uiverse-search-container .uiverse-search-icon {
-    position: absolute;
-    width: var(--size-button);
-    height: var(--size-button);
-    top: 0;
-    left: 0;
-    padding: 8px;
-    pointer-events: none;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-  }
-
-  .uiverse-search-container .uiverse-search-icon svg {
-    width: 100%;
-    height: 100%;
-    color: #000;
+  .kbd {
+    @apply inline-flex h-5 min-w-5 items-center justify-center rounded-none border bg-muted px-1 font-mono text-[10px] font-semibold text-muted-foreground;
   }
 
   /* From Uiverse.io by krlozCJ - Login Button Animation */

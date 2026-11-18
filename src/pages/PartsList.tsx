@@ -36,7 +36,6 @@ const PartsList = () => {
   const [activeList, setActiveList] = useState<LocalList | null>(null);
   const [listItems, setListItems] = useState<SimplePartItem[]>([]);
   const [isLoading, setIsLoading] = useState(true);
-  const [listTitle, setListTitle] = useState('Lista de Peças Simples');
 
   // Gravação pendente (quantidade com espera de 400 ms)
   const pendingRef = useRef<{ listId: string; items: SimplePartItem[] } | null>(null);
@@ -63,7 +62,6 @@ const PartsList = () => {
       if (active) {
         setActiveList(active);
         setListItems(active.items || []);
-        setListTitle(active.name);
       }
     } catch (error) {
       showError('Erro ao carregar as listas de peças.');
@@ -168,16 +166,6 @@ const PartsList = () => {
     }
   };
 
-  const handleTitleChange = async (newTitle: string) => {
-    setListTitle(newTitle);
-    if (activeList) {
-      await renameList(company, activeList.id, newTitle);
-      // Atualiza apenas o estado local das listas para evitar re-renderização pesada
-      const data = await getListsData(company);
-      setLists(data.lists);
-    }
-  };
-
   return (
     <Suspense fallback={<div className="min-h-screen bg-background" />}>
       {isCompact ? (
@@ -203,10 +191,8 @@ const PartsList = () => {
           activeList={activeList}
           items={listItems}
           isLoading={isLoading}
-          listTitle={listTitle}
+          onItemsChange={handleItemsChange}
           onReload={loadListsAndItems}
-          onItemsReordered={handleItemsChange}
-          onTitleChange={handleTitleChange}
           onSelectList={handleSelectList}
           onCreateList={handleCreateList}
           onRenameList={handleRenameList}

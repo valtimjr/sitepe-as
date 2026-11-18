@@ -26,6 +26,8 @@ import { cn } from '@/lib/utils';
 import type { ListIcon as ListIconData } from '@/types/listIcon';
 import ListIcon from '@/components/list-icon/ListIcon';
 import ListSaveMenu from '@/components/ListSaveMenu';
+import SortableList from '@/components/sortable/SortableList';
+import DragHandle from '@/components/sortable/DragHandle';
 import { useListManagement } from '@/components/parts-list/useListManagement';
 
 interface ListCarouselProps {
@@ -44,6 +46,8 @@ interface ListCarouselProps {
   hideSaveMenu?: boolean;
   /** Substitui o botão Nova Lista e o menu Salvar ao lado de "Suas Listas". */
   headerActions?: React.ReactNode;
+  /** "column": cartões empilhados (desktop), com arrastar para reordenar e ↑↓ para trocar. */
+  layout?: 'carousel' | 'column';
   className?: string;
 }
 
@@ -57,9 +61,11 @@ export const ListCarousel: React.FC<ListCarouselProps> = ({
   onRenameList,
   onDuplicateList,
   onDeleteList,
+  onReorderLists,
   onListChanged,
   hideSaveMenu = false,
   headerActions,
+  layout = 'carousel',
   className,
 }) => {
   const {
@@ -360,6 +366,143 @@ export const ListCarousel: React.FC<ListCarouselProps> = ({
     }
   };
 
+  const renderOptionsMenu = (list: LocalList) => (
+    <div onClick={(e) => e.stopPropagation()}>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button variant="ghost" size="icon" className="h-6 w-6 rounded-none hover:bg-muted" aria-label="Opções da lista">
+            <MoreVertical className="h-3.5 w-3.5 text-muted-foreground" />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="w-44 rounded-none border-border">
+          <DropdownMenuItem onClick={() => openRename(list)}>
+            <Pencil className="mr-2 h-4 w-4" />
+            <span>Renomear / Ícone</span>
+          </DropdownMenuItem>
+          <DropdownMenuItem
+            disabled={savingListId === list.id}
+            onClick={() => requestCloudAction('save', list.id)}
+          >
+            {savingListId === list.id
+              ? <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+              : <CloudUpload className="mr-2 h-4 w-4" />}
+            <span>Salvar na nuvem</span>
+          </DropdownMenuItem>
+          <DropdownMenuItem
+            disabled={!list.cloudId || savingListId === list.id}
+            onClick={() => requestCloudAction('update', list.id)}
+            title={list.cloudId
+              ? 'Compara a versão local com a da nuvem e mantém a mais nova'
+              : 'Esta lista ainda não foi salva na nuvem'}
+          >
+            <RefreshCw className="mr-2 h-4 w-4" />
+            <span>Atualizar na nuvem</span>
+          </DropdownMenuItem>
+          <DropdownMenuItem onClick={() => onDuplicateList(list.id)}>
+            <Copy className="mr-2 h-4 w-4" />
+            <span>Duplicar Lista</span>
+          </DropdownMenuItem>
+          <DropdownMenuItem onClick={() => copyListText(list)}>
+            <Clipboard className="mr-2 h-4 w-4" />
+            <span>Copiar Lista</span>
+          </DropdownMenuItem>
+          <DropdownMenuItem 
+            disabled={numLists <= 1}
+            onClick={() => openDelete(list)}
+            className="text-destructive focus:text-destructive"
+          >
+            <Trash2 className="mr-2 h-4 w-4" />
+            <span>Excluir Lista</span>
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </div>
+  );
+
+  if (layout === 'column') {
+    const activeIdx = lists.findIndex(l => l.id === activeListId);
+    const handleColumnKey = (e: React.KeyboardEvent) => {
+      if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+      // Durante o arraste pelo teclado as setas movem o cartão
+      if ((e.target as HTMLElement).closest('[data-testid="drag-handle"], [role="menu"]') || numLists < 2) return;
+      e.preventDefault();
+      const next = (Math.max(activeIdx, 0) + (e.key === 'ArrowDown' ? 1 : -1) + numLists) % numLists;
+      onSelectList(lists[next].id);
+    };
+
+    return (
+      <div className={cn('w-full select-none', className)} data-list-column>
+        <div className="flex items-center justify-between mb-2">
+          <span className="section-label">Suas Listas ({numLists})</span>
+          {headerActions ?? (
+            <Button
+              size="sm"
+              onClick={openCreate}
+              className="h-7 text-xs font-bold gap-1.5 rounded-none shadow-none"
+              data-testid="list-column-new"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              Nova Lista
+            </Button>
+          )}
+        </div>
+        <div
+          tabIndex={0}
+          onKeyDown={handleColumnKey}
+          aria-label="Suas listas (use ↑ e ↓ para trocar)"
+          className="focus:outline-none focus-visible:ring-1 focus-visible:ring-primary/40"
+          data-testid="list-column"
+        >
+          {numLists === 0 ? (
+            <div className="py-8 text-center border border-dashed flex flex-col items-center gap-3 bg-card">
+              <Package className="h-8 w-8 text-muted-foreground/50" />
+              <p className="text-sm text-muted-foreground">Você ainda não tem listas.</p>
+              <Button size="sm" onClick={openCreate} className="rounded-none">
+                <Plus className="h-4 w-4 mr-1.5" /> Criar Primeira Lista
+              </Button>
+            </div>
+          ) : (
+            <SortableList
+              items={lists}
+              getId={l => l.id}
+              onReorder={onReorderLists}
+              className="space-y-2"
+              renderItem={(list) => {
+                const isActive = list.id === activeListId;
+                const itemCount = list.items?.length || 0;
+                return (
+                  <div
+                    onClick={() => !isActive && onSelectList(list.id)}
+                    data-testid="list-column-card"
+                    data-active={isActive || undefined}
+                    className={cn(
+                      'relative flex items-center gap-2 border bg-card py-2.5 pl-1 pr-1.5 cursor-pointer transition-colors rounded-none',
+                      isActive ? 'border-primary/60 bg-primary/5 shadow-sm' : 'border-border/80 hover:bg-muted/40',
+                    )}
+                  >
+                    <DragHandle className="h-8 w-6" label={`Arrastar ${list.name}`} />
+                    <ListIcon name={list.name} icon={list.icon} size="sm" className="shrink-0" />
+                    <div className="flex-1 min-w-0">
+                      <span className={cn('block text-sm leading-tight truncate', isActive ? 'font-extrabold text-primary' : 'font-bold')}>
+                        {list.name}
+                      </span>
+                      <span className="block text-[11px] text-muted-foreground">
+                        {itemCount} {itemCount === 1 ? 'peça' : 'peças'} · {formatLastUpdated(list.updatedAt)}
+                      </span>
+                    </div>
+                    {renderOptionsMenu(list)}
+                    {isActive && <div className="absolute bottom-0 left-0 right-0 h-[3px] bg-primary" />}
+                  </div>
+                );
+              }}
+            />
+          )}
+        </div>
+        {dialogs}
+      </div>
+    );
+  }
+
   // Center translation: places active card exactly in the middle of container
   const currentTranslateX = translateFor(Math.max(virtualIndex, 0));
 
@@ -497,57 +640,7 @@ export const ListCarousel: React.FC<ListCarouselProps> = ({
                       </span>
                     </div>
 
-                    {/* Options Menu */}
-                    <div onClick={(e) => e.stopPropagation()}>
-                      <DropdownMenu>
-                        <DropdownMenuTrigger asChild>
-                          <Button variant="ghost" size="icon" className="h-6 w-6 rounded-none hover:bg-muted" aria-label="Opções da lista">
-                            <MoreVertical className="h-3.5 w-3.5 text-muted-foreground" />
-                          </Button>
-                        </DropdownMenuTrigger>
-                        <DropdownMenuContent align="end" className="w-44 rounded-none border-border">
-                          <DropdownMenuItem onClick={() => openRename(list)}>
-                            <Pencil className="mr-2 h-4 w-4" />
-                            <span>Renomear / Ícone</span>
-                          </DropdownMenuItem>
-                          <DropdownMenuItem
-                            disabled={savingListId === list.id}
-                            onClick={() => requestCloudAction('save', list.id)}
-                          >
-                            {savingListId === list.id
-                              ? <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                              : <CloudUpload className="mr-2 h-4 w-4" />}
-                            <span>Salvar na nuvem</span>
-                          </DropdownMenuItem>
-                          <DropdownMenuItem
-                            disabled={!list.cloudId || savingListId === list.id}
-                            onClick={() => requestCloudAction('update', list.id)}
-                            title={list.cloudId
-                              ? 'Compara a versão local com a da nuvem e mantém a mais nova'
-                              : 'Esta lista ainda não foi salva na nuvem'}
-                          >
-                            <RefreshCw className="mr-2 h-4 w-4" />
-                            <span>Atualizar na nuvem</span>
-                          </DropdownMenuItem>
-                          <DropdownMenuItem onClick={() => onDuplicateList(list.id)}>
-                            <Copy className="mr-2 h-4 w-4" />
-                            <span>Duplicar Lista</span>
-                          </DropdownMenuItem>
-                          <DropdownMenuItem onClick={() => copyListText(list)}>
-                            <Clipboard className="mr-2 h-4 w-4" />
-                            <span>Copiar Lista</span>
-                          </DropdownMenuItem>
-                          <DropdownMenuItem 
-                            disabled={numLists <= 1}
-                            onClick={() => openDelete(list)}
-                            className="text-destructive focus:text-destructive"
-                          >
-                            <Trash2 className="mr-2 h-4 w-4" />
-                            <span>Excluir Lista</span>
-                          </DropdownMenuItem>
-                        </DropdownMenuContent>
-                      </DropdownMenu>
-                    </div>
+                    {renderOptionsMenu(list)}
                   </div>
 
                   {/* Bottom Row: Metadata */}

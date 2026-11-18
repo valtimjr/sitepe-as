@@ -473,8 +473,10 @@ const ServiceOrderList: React.FC = () => {
           )}
 
           {isLoading ? (
-            <div className="flex justify-center py-20">
-              <div className="animate-spin rounded-full h-10 w-10 border-b-2 border-primary"></div>
+            <div className="space-y-2.5" aria-label="Carregando ordens" data-testid="os-list-skeleton">
+              {[0, 1, 2].map(i => (
+                <Skeleton key={i} className="h-20 w-full rounded-none" />
+              ))}
             </div>
           ) : sortedOsList.length === 0 ? (
             <div className="flex flex-col items-center text-center text-muted-foreground py-16 px-6 border border-dashed rounded-lg">
@@ -532,13 +534,17 @@ const ServiceOrderList: React.FC = () => {
       ) : (
         <>
       {/* Title */}
-      <h1 className="text-4xl font-extrabold mb-8 mt-8 text-center text-primary dark:text-primary flex flex-col items-center justify-center gap-2">
-        <div className="flex items-center gap-3">
-          <img src="/icons/tela_inicial/12.png" alt="" className="h-16 w-auto object-contain" />
-          Lista de Ordens de Serviço
+      <div className="flex items-center gap-3 mt-4 mb-6">
+        <span className="icon-tile h-12 w-12">
+          <ClipboardList className="h-6 w-6" />
+        </span>
+        <div>
+          <h1 className="page-title">Ordens de Serviço</h1>
+          <p className="page-summary">
+            {osList.length} OS em {format(selectedDate, "dd 'de' MMMM", { locale: ptBR })} · {formatDuration(dailyTimes.osMinutes)} em OS
+          </p>
         </div>
-        <span className="text-2xl font-bold opacity-80">{branding.name}</span>
-      </h1>
+      </div>
 
       {/* Date Navigation */}
       {session && (
@@ -733,8 +739,10 @@ const ServiceOrderList: React.FC = () => {
       <div className="border-t border-border/50 md:hidden mb-4"></div>
 
       {isLoading ? (
-        <div className="flex justify-center py-20">
-          <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-primary"></div>
+        <div className="space-y-3 mt-2" aria-label="Carregando ordens" data-testid="os-list-skeleton">
+          {[0, 1, 2].map(i => (
+            <Skeleton key={i} className="h-24 w-full rounded-none" />
+          ))}
         </div>
       ) : sortedOsList.length === 0 ? (
         <Card className="border-dashed py-16 mt-4">
@@ -841,18 +849,7 @@ const ServiceOrderList: React.FC = () => {
         </AlertDialogContent>
       </AlertDialog>
       
-      {!isCompact && (
-        <>
-          <div className="flex justify-center mt-8 mb-8">
-            <Link to={`/${company}`}>
-              <Button variant="outline" className="flex items-center gap-2">
-                <ChevronLeft className="h-4 w-4" /> Voltar ao Início
-              </Button>
-            </Link>
-          </div>
-          <MadeWithDyad />
-        </>
-      )}
+      {!isCompact && <MadeWithDyad />}
     </div>
   );
 };

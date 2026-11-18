@@ -39,6 +39,7 @@ import { Separator } from '@/components/ui/separator';
 import RelatedPartDisplay from '@/components/RelatedPartDisplay';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Input } from '@/components/ui/input';
+import { Skeleton } from '@/components/ui/skeleton';
 import { useCompany } from '@/context/CompanyContext';
 
 const CREATE_NEW_LIST = '__create_new_list__';
@@ -821,7 +822,11 @@ const CustomListPage: React.FC = () => {
         )}
         <CardContent className={cn(isCompact ? 'p-1.5' : 'pt-4')}>
           {isLoading ? (
-            <p className="text-center text-muted-foreground py-8">Carregando itens da lista...</p>
+            <div className="space-y-2 py-2" aria-label="Carregando itens da lista" data-testid="custom-list-skeleton">
+              {[0, 1, 2, 3, 4].map(i => (
+                <Skeleton key={i} className="h-12 w-full rounded-none" />
+              ))}
+            </div>
           ) : items.length === 0 ? (
             <p className="text-center text-muted-foreground py-8">Nenhum item nesta lista.</p>
           ) : (

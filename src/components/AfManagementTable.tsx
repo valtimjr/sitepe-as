@@ -276,7 +276,7 @@ const AfManagementTable: React.FC = () => {
       let from = 0;
       const step = 1000;
       let fetchMore = true;
-      const tableName = company === 'citrosuco' ? 'afs_citrosuco' : 'afs';
+      const tableName = 'afs';
 
       while (fetchMore) {
         const { data, error } = await supabase

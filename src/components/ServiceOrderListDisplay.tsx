@@ -73,7 +73,7 @@ const useRelatedItems = (code: string, company: string) => {
   useEffect(() => {
     let cancelled = false;
     const fetchRelatedItems = async () => {
-      const tableName = company === 'citrosuco' ? 'parts_citrosuco' : 'parts';
+      const tableName = 'parts';
       try {
         const { data } = await supabase
           .from(tableName)

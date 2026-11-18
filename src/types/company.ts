@@ -1,1 +1,1 @@
-export type CompanyType = 'usina_vale' | 'citrosuco';
+export type CompanyType = 'usina_vale';

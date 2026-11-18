@@ -1,13 +1,13 @@
 "use client";
 
 import React, { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { Save, Loader2, ChevronLeft, Lock, User as UserIcon } from 'lucide-react';
+import { Save, Loader2, Settings, Lock, User as UserIcon } from 'lucide-react';
+import { Skeleton } from '@/components/ui/skeleton';
 import { normalizeBadge } from '@/lib/badge';
 import { MadeWithDyad } from '@/components/made-with-dyad';
 import { supabase } from '@/integrations/supabase/client';
@@ -129,8 +129,10 @@ const UserSettingsPage: React.FC = () => {
 
   if (isSessionLoading) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-background text-foreground">
-        <p>Carregando configurações do usuário...</p>
+      <div className="page-shell max-w-2xl space-y-4" aria-label="Carregando configurações" data-testid="settings-skeleton">
+        <Skeleton className="h-12 w-64 rounded-none" />
+        <Skeleton className="h-10 w-full rounded-none" />
+        <Skeleton className="h-96 w-full rounded-none" />
       </div>
     );
   }
@@ -144,16 +146,18 @@ const UserSettingsPage: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen flex flex-col items-center p-4 bg-background text-foreground bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-primary/5 via-background to-background">
-      <h1 className="text-4xl font-extrabold mb-8 mt-8 text-center text-primary dark:text-primary flex flex-col items-center gap-2">
-        <div className="flex items-center gap-3">
-          <img src="/icons/tela_inicial/2.png" alt="" className="h-16 w-auto object-contain" />
-          Configurações do Usuário
+    <div className="page-shell max-w-2xl">
+      <div className="flex items-center gap-3 mb-6">
+        <span className="icon-tile h-12 w-12">
+          <Settings className="h-6 w-6" />
+        </span>
+        <div>
+          <h1 className="page-title">Configurações</h1>
+          <p className="page-summary">{[firstName, lastName].filter(Boolean).join(' ') || 'Usuário'} · {branding.name}</p>
         </div>
-        <span className="text-2xl font-bold opacity-80">{branding.name}</span>
-      </h1>
+      </div>
 
-      <Tabs defaultValue="profile" className="w-full max-w-2xl">
+      <Tabs defaultValue="profile" className="w-full">
         <TabsList className="grid w-full grid-cols-2">
           <TabsTrigger value="profile">Meu Perfil</TabsTrigger>
           <TabsTrigger value="password">Alterar Senha</TabsTrigger>
@@ -330,14 +334,6 @@ const UserSettingsPage: React.FC = () => {
           </Card>
         </TabsContent>
       </Tabs>
-
-      <div className="flex justify-center mt-8 mb-8">
-        <Link to={`/${company}`}>
-          <Button variant="outline" className="flex items-center gap-2">
-            <ChevronLeft className="h-4 w-4" /> Voltar ao Início
-          </Button>
-        </Link>
-      </div>
 
       <MadeWithDyad />
     </div>

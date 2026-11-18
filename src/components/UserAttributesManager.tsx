@@ -285,7 +285,7 @@ export default function UserAttributesManager() {
     
     setSavingFreq(true);
     try {
-      const tableName = company === 'citrosuco' ? 'parts_citrosuco' : 'parts';
+      const tableName = 'parts';
       
       // 1. Verify if these parts exist in our database
       const { data: validParts, error: partsError } = await supabase

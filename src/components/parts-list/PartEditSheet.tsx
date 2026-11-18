@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { ChevronDown, Tag, Trash2 } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { ChevronDown, Tag, Trash2, X } from 'lucide-react';
 import { Sheet, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import ResponsiveSheetContent from '@/components/responsive/ResponsiveSheetContent';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
@@ -21,13 +21,15 @@ interface PartEditSheetProps {
   name?: string;
   related: RelatedPart[];
   onOpenChange: (open: boolean) => void;
-  onSave: (item: SimplePartItem) => void;
+  onSave: (item: SimplePartItem, opts?: { debounce?: boolean }) => void;
   /** Abre a confirmação de exclusão (a gaveta fecha se confirmar). */
   onRequestDelete: (id: string) => void;
+  /** Painel lateral fixo (desktop): salva sozinho, sem botão Salvar. */
+  inline?: boolean;
 }
 
 /** Gaveta "Editar peça" (montada só quando aberta). */
-const PartEditSheet: React.FC<PartEditSheetProps> = ({ item, name, related, onOpenChange, onSave, onRequestDelete }) => {
+const PartEditSheet: React.FC<PartEditSheetProps> = ({ item, name, related, onOpenChange, onSave, onRequestDelete, inline = false }) => {
   const keyboardOpen = useKeyboardOpen();
   const afs = useAfs();
   const [code, setCode] = useState(item.codigo_peca || '');
@@ -50,6 +52,133 @@ const PartEditSheet: React.FC<PartEditSheetProps> = ({ item, name, related, onOp
     onOpenChange(false);
   };
 
+  // Painel inline: grava cada alteração válida com a espera de 400 ms
+  const itemRef = useRef(item);
+  itemRef.current = item;
+  const onSaveRef = useRef(onSave);
+  onSaveRef.current = onSave;
+  const firstRun = useRef(true);
+  useEffect(() => {
+    if (!inline) return;
+    if (firstRun.current) {
+      firstRun.current = false;
+      return;
+    }
+    if ((!code.trim() && !desc.trim()) || qty === '' || qty <= 0) return;
+    onSaveRef.current(
+      { ...itemRef.current, codigo_peca: code.trim(), name: partName.trim() || undefined, descricao: desc.trim(), af: af.trim() || undefined, quantidade: qty },
+      { debounce: true },
+    );
+  }, [inline, code, partName, desc, af, qty]);
+
+  const qtyInvalid = qty === '' || qty <= 0;
+  const missingIdentity = !code.trim() && !desc.trim();
+
+  const fields = (
+    <>
+      <div className="space-y-1.5">
+        <Label htmlFor="edit-part-code">Código</Label>
+        <Input
+          id="edit-part-code"
+          value={code}
+          onChange={(e) => { setCode(e.target.value); setError(null); }}
+          autoComplete="off"
+          className="h-11 text-base font-mono"
+        />
+      </div>
+      <div className="space-y-1.5">
+        <Label htmlFor="edit-part-name">Nome (opcional)</Label>
+        <Input
+          id="edit-part-name"
+          value={partName}
+          onChange={(e) => setPartName(e.target.value)}
+          autoComplete="off"
+          className="h-11 text-base"
+        />
+      </div>
+      <div className="space-y-1.5">
+        <Label htmlFor="edit-part-desc">Descrição</Label>
+        <Input
+          id="edit-part-desc"
+          value={desc}
+          onChange={(e) => { setDesc(e.target.value); setError(null); }}
+          autoComplete="off"
+          className="h-11 text-base"
+        />
+      </div>
+      <div className="space-y-1.5">
+        <Label htmlFor="af-input">AF (opcional)</Label>
+        <AfSearchInput
+          value={af}
+          onChange={setAf}
+          onSelectAf={setAf}
+          availableAfs={afs}
+          inputProps={{ className: 'h-11 text-base', enterKeyHint: 'done' }}
+        />
+      </div>
+      <div className="space-y-1.5">
+        <Label>Quantidade</Label>
+        <QuantityStepper
+          value={qty}
+          onChange={(v) => { setQty(v); setError(null); }}
+          error={!!error && (qty === '' || qty <= 0)}
+        />
+      </div>
+      {error && <p className="text-sm text-destructive">{error}</p>}
+
+      {related.length > 0 && (
+        <Collapsible className="rounded-lg border">
+          <CollapsibleTrigger className="group flex w-full min-h-11 items-center justify-between px-3 text-sm font-medium">
+            <span className="flex items-center gap-2">
+              <Tag className="h-4 w-4 text-primary" /> Itens relacionados ({related.length})
+            </span>
+            <ChevronDown className="h-4 w-4 transition-transform group-data-[state=open]:rotate-180" />
+          </CollapsibleTrigger>
+          <CollapsibleContent className="border-t px-3 py-2 space-y-1 text-xs text-muted-foreground">
+            {related.map((rel) => (
+              <RelatedPartDisplay key={rel.codigo} item={rel} />
+            ))}
+          </CollapsibleContent>
+        </Collapsible>
+      )}
+    </>
+  );
+
+  if (inline) {
+    return (
+      <aside className="flat-card flex flex-col" data-testid="part-edit-panel" aria-label="Editar peça">
+        <div className="flex items-start justify-between gap-2 border-b px-4 py-3">
+          <div className="min-w-0">
+            <span className="section-label">Editar peça</span>
+            <p className="font-bold text-primary truncate">{code || desc || 'S/ Cód'}</p>
+          </div>
+          <Button type="button" variant="ghost" size="icon" className="h-8 w-8 shrink-0" aria-label="Fechar painel" onClick={() => onOpenChange(false)}>
+            <X className="h-4 w-4" />
+          </Button>
+        </div>
+        <div className="p-4 space-y-4">
+          {fields}
+          {!error && (qtyInvalid || missingIdentity) && (
+            <p className="text-sm text-destructive">
+              {missingIdentity ? 'Informe o código ou a descrição.' : 'O valor da quantidade tem que ser maior que "0"'}
+            </p>
+          )}
+          <p className="text-[11px] text-muted-foreground">As alterações são salvas automaticamente.</p>
+        </div>
+        <div className="border-t p-3">
+          <Button
+            type="button"
+            variant="ghost"
+            className="w-full h-10 text-destructive hover:text-destructive hover:bg-destructive/10"
+            onClick={() => onRequestDelete(item.id)}
+          >
+            <Trash2 className="h-4 w-4 mr-2" /> Remover
+          </Button>
+        </div>
+      </aside>
+    );
+  }
+
   return (
     <Sheet open onOpenChange={onOpenChange}>
       <ResponsiveSheetContent
@@ -66,71 +195,7 @@ const PartEditSheet: React.FC<PartEditSheetProps> = ({ item, name, related, onOp
         </div>
 
         <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-5 space-y-4">
-          <div className="space-y-1.5">
-            <Label htmlFor="edit-part-code">Código</Label>
-            <Input
-              id="edit-part-code"
-              value={code}
-              onChange={(e) => { setCode(e.target.value); setError(null); }}
-              autoComplete="off"
-              className="h-11 text-base font-mono"
-            />
-          </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="edit-part-name">Nome (opcional)</Label>
-            <Input
-              id="edit-part-name"
-              value={partName}
-              onChange={(e) => setPartName(e.target.value)}
-              autoComplete="off"
-              className="h-11 text-base"
-            />
-          </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="edit-part-desc">Descrição</Label>
-            <Input
-              id="edit-part-desc"
-              value={desc}
-              onChange={(e) => { setDesc(e.target.value); setError(null); }}
-              autoComplete="off"
-              className="h-11 text-base"
-            />
-          </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="af-input">AF (opcional)</Label>
-            <AfSearchInput
-              value={af}
-              onChange={setAf}
-              onSelectAf={setAf}
-              availableAfs={afs}
-              inputProps={{ className: 'h-11 text-base', enterKeyHint: 'done' }}
-            />
-          </div>
-          <div className="space-y-1.5">
-            <Label>Quantidade</Label>
-            <QuantityStepper
-              value={qty}
-              onChange={(v) => { setQty(v); setError(null); }}
-              error={!!error && (qty === '' || qty <= 0)}
-            />
-          </div>
-          {error && <p className="text-sm text-destructive">{error}</p>}
-
-          {related.length > 0 && (
-            <Collapsible className="rounded-lg border">
-              <CollapsibleTrigger className="group flex w-full min-h-11 items-center justify-between px-3 text-sm font-medium">
-                <span className="flex items-center gap-2">
-                  <Tag className="h-4 w-4 text-primary" /> Itens relacionados ({related.length})
-                </span>
-                <ChevronDown className="h-4 w-4 transition-transform group-data-[state=open]:rotate-180" />
-              </CollapsibleTrigger>
-              <CollapsibleContent className="border-t px-3 py-2 space-y-1 text-xs text-muted-foreground">
-                {related.map((rel) => (
-                  <RelatedPartDisplay key={rel.codigo} item={rel} />
-                ))}
-              </CollapsibleContent>
-            </Collapsible>
-          )}
+          {fields}
         </div>
 
         <div className={cn('shrink-0 border-t bg-background px-4 pt-2', keyboardOpen ? 'pb-3' : 'pb-[calc(0.75rem+env(safe-area-inset-bottom))]')}>

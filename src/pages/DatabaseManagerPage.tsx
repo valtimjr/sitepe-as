@@ -1,6 +1,7 @@
 import React, { Suspense, useEffect, useMemo } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
-import { FileChartLine, Loader2 } from 'lucide-react';
+import { FileChartLine } from 'lucide-react';
+import { Skeleton } from '@/components/ui/skeleton';
 import { useSession } from '@/components/SessionContextProvider';
 import { useCompany } from '@/context/CompanyContext';
 import { useIsCompact } from '@/hooks/use-compact';
@@ -12,8 +13,9 @@ import { SECTION_ALIASES, getVisibleSections, preloadSection } from '@/component
 const ACTIVE_SECTION_KEY = 'database_manager_active_tab';
 
 const SectionLoader = () => (
-  <div className="flex justify-center py-16">
-    <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
+  <div className="space-y-3" aria-label="Carregando seção">
+    <Skeleton className="h-10 w-1/3 rounded-none" />
+    <Skeleton className="h-64 w-full rounded-none" />
   </div>
 );
 
@@ -52,8 +54,12 @@ const DatabaseManagerPage: React.FC = () => {
 
   if (isLoading) {
     return (
-      <div className="min-h-[50vh] flex items-center justify-center text-muted-foreground">
-        <p>Carregando painel de administração...</p>
+      <div className="page-shell max-w-7xl" aria-label="Carregando painel de administração" data-testid="admin-skeleton">
+        <Skeleton className="h-8 w-72 rounded-none mb-5" />
+        <div className="grid lg:grid-cols-[220px_minmax(0,1fr)] gap-6">
+          <Skeleton className="hidden lg:block h-80 w-full rounded-none" />
+          <Skeleton className="h-96 w-full rounded-none" />
+        </div>
       </div>
     );
   }
@@ -113,9 +119,9 @@ const DatabaseManagerPage: React.FC = () => {
   return (
     <div className="min-h-screen bg-background text-foreground">
       <div className="mx-auto w-full max-w-7xl px-4 py-6">
-        <div className="mb-5 flex items-baseline gap-3">
-          <h1 className="text-2xl font-extrabold text-primary">Painel Administração</h1>
-          <span className="text-sm font-medium text-muted-foreground">{branding.name}</span>
+        <div className="mb-5">
+          <h1 className="page-title">Painel Administração</h1>
+          <p className="page-summary">{sections.length} seções · {branding.name}</p>
         </div>
         <div className="grid grid-cols-[220px_minmax(0,1fr)] items-start gap-6">
           <AdminSidebar sections={sections} activeKey={active?.key} reportHref={reportHref} />

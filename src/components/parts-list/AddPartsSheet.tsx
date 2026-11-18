@@ -17,11 +17,13 @@ interface AddPartsSheetProps {
   onConfirm: (parts: PickedPart[], af: string) => void;
   /** Uma peça salva pelo formulário detalhado. */
   onDetailedAdded: () => void;
+  /** Abre direto no formulário detalhado (link "Adicionar detalhado" do desktop). */
+  initialMode?: 'picker' | 'detailed';
 }
 
 /** Gaveta "Adicionar peças" da Minha Lista: a das OS com campo AF e o formulário detalhado. */
-const AddPartsSheet: React.FC<AddPartsSheetProps> = ({ onOpenChange, listName, onConfirm, onDetailedAdded }) => {
-  const [mode, setMode] = useState<'picker' | 'detailed'>('picker');
+const AddPartsSheet: React.FC<AddPartsSheetProps> = ({ onOpenChange, listName, onConfirm, onDetailedAdded, initialMode = 'picker' }) => {
+  const [mode, setMode] = useState<'picker' | 'detailed'>(initialMode);
   const [af, setAf] = useState('');
   const afs = useAfs();
 

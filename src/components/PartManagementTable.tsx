@@ -361,7 +361,7 @@ const PartManagementTable: React.FC = () => {
       let from = 0;
       const step = 1000;
       let fetchMore = true;
-      const tableName = company === 'citrosuco' ? 'parts_citrosuco' : 'parts';
+      const tableName = 'parts';
 
       while (fetchMore) {
         const { data, error } = await supabase

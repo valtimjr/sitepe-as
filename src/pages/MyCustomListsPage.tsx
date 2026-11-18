@@ -4,8 +4,9 @@ import { Link } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
-import { ArrowLeft, List as ListIcon, Loader2, FileText, ChevronLeft } from 'lucide-react';
+import { List as ListIcon, FileText } from 'lucide-react';
 import { MadeWithDyad } from '@/components/made-with-dyad';
+import { Skeleton } from '@/components/ui/skeleton';
 import { useSession } from '@/components/SessionContextProvider';
 import { showSuccess, showError } from '@/utils/toast';
 import { CustomList } from '@/types/supabase';
@@ -48,9 +49,11 @@ const MyCustomListsPage: React.FC = () => {
 
   if (isSessionLoading || isLoading) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-background text-foreground">
-        <Loader2 className="h-8 w-8 animate-spin text-primary" />
-        <p className="ml-2">Carregando listas...</p>
+      <div className="page-shell max-w-4xl space-y-3" aria-label="Carregando listas" data-testid="my-lists-skeleton">
+        <Skeleton className="h-12 w-72 rounded-none" />
+        {[0, 1, 2, 3].map(i => (
+          <Skeleton key={i} className="h-14 w-full rounded-none" />
+        ))}
       </div>
     );
   }
@@ -68,26 +71,20 @@ const MyCustomListsPage: React.FC = () => {
   }
 
   return (
-    <div className="min-h-screen flex flex-col items-center p-4 bg-background text-foreground bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-primary/5 via-background to-background">
-      <div className="w-full max-w-4xl flex justify-between items-center mb-4 mt-8">
-        <Link to={`/${company}`}>
-          <Button variant="outline" className="flex items-center gap-2">
-            <ChevronLeft className="h-4 w-4" /> Voltar para o Início
-          </Button>
-        </Link>
-      </div>
-      
-      <h1 className="text-4xl font-extrabold mb-8 text-center text-primary dark:text-primary flex flex-col items-center gap-2">
-        <div className="flex items-center gap-3">
-          <ListIcon className="h-8 w-8 text-primary" />
-          Minhas Listas Personalizadas
+    <div className="page-shell max-w-4xl">
+      <div className="flex items-center gap-3 mb-6">
+        <span className="icon-tile h-12 w-12">
+          <ListIcon className="h-6 w-6" />
+        </span>
+        <div>
+          <h1 className="page-title">Minhas Listas Personalizadas</h1>
+          <p className="page-summary">{lists.length} {lists.length === 1 ? 'lista' : 'listas'} · {branding.name}</p>
         </div>
-        <span className="text-2xl font-bold opacity-80">{branding.name}</span>
-      </h1>
+      </div>
 
-      <Card className="w-full max-w-4xl mx-auto mb-8">
+      <Card className="w-full mb-8 rounded-none shadow-sm">
         <CardHeader>
-          <CardTitle className="text-xl">Listas Criadas por Você ({branding.name})</CardTitle>
+          <CardTitle className="section-label">Listas criadas por você</CardTitle>
         </CardHeader>
         <CardContent>
           {lists.length === 0 ? (

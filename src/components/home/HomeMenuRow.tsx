@@ -15,7 +15,7 @@ interface HomeMenuRowProps {
 }
 
 const rowClass =
-  'group relative flex items-center gap-3 rounded-none border bg-card px-3 py-2.5 text-card-foreground shadow-sm transition-colors active:bg-muted';
+  'group relative flex items-center gap-3 rounded-none border bg-card px-3 py-2.5 text-card-foreground shadow-sm transition-colors hover:bg-muted/50 hover:border-primary/40 active:bg-muted';
 
 /** Item do menu do Início no mobile: imagem pequena, título e seta. */
 const HomeMenuRow: React.FC<HomeMenuRowProps> = ({ to, external, img, icon: Icon, title, subtitle, onPointerDown }) => {

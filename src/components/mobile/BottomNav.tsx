@@ -1,13 +1,13 @@
 import React from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { ClipboardList, Home, List, MoreHorizontal, Search, type LucideIcon } from 'lucide-react';
+import { ClipboardList, FolderTree, Home, List, MoreHorizontal, Search, type LucideIcon } from 'lucide-react';
 import { useCompany } from '@/context/CompanyContext';
 import { useMobileNav } from '@/context/MobileNavContext';
 import { useKeyboardOpen } from '@/hooks/useKeyboardOpen';
 import { tap } from '@/lib/haptics';
 import { cn } from '@/lib/utils';
 
-type TabKey = 'home' | 'search' | 'list' | 'orders' | 'more';
+type TabKey = 'home' | 'search' | 'catalog' | 'list' | 'orders' | 'more';
 
 interface Tab {
   key: TabKey;
@@ -16,26 +16,34 @@ interface Tab {
   path?: string;
 }
 
-const BottomNav: React.FC = () => {
+interface BottomNavProps {
+  /** "rail": trilho vertical do desktop (Catálogo no lugar de Pesquisar). */
+  layout?: 'bottom' | 'rail';
+}
+
+const BottomNav: React.FC<BottomNavProps> = ({ layout = 'bottom' }) => {
   const { company } = useCompany();
   const location = useLocation();
   const navigate = useNavigate();
   const { isMoreOpen, setMoreOpen, isSearchOpen, setSearchOpen } = useMobileNav();
   const keyboardOpen = useKeyboardOpen();
+  const isRail = layout === 'rail';
 
   const tabs: Tab[] = [
     { key: 'home', label: 'Início', icon: Home, path: `/${company}` },
-    { key: 'search', label: 'Pesquisar', icon: Search, path: `/${company}/search-parts` },
+    isRail
+      ? { key: 'catalog', label: 'Catálogo', icon: FolderTree, path: `/${company}/custom-menu-view` }
+      : { key: 'search', label: 'Pesquisar', icon: Search, path: `/${company}/search-parts` },
     { key: 'list', label: 'Minha Lista', icon: List, path: `/${company}/parts-list` },
     { key: 'orders', label: 'Ordens', icon: ClipboardList, path: `/${company}/service-orders` },
     { key: 'more', label: 'Mais', icon: MoreHorizontal },
   ];
 
   const pathname = location.pathname.replace(/\/+$/, '');
-  const routeTab = tabs.find(t => t.path && t.path === pathname)?.key ?? 'more';
-  const activeTab: TabKey = isMoreOpen ? 'more' : isSearchOpen ? 'search' : routeTab;
+  const routeTab = tabs.find(t => t.path && t.path === pathname)?.key ?? (isRail ? undefined : 'more');
+  const activeTab: TabKey | undefined = isMoreOpen ? 'more' : isSearchOpen ? 'search' : routeTab;
 
-  if (keyboardOpen) return null;
+  if (!isRail && keyboardOpen) return null;
 
   const handlePress = (tab: Tab) => {
     tap();
@@ -60,30 +68,36 @@ const BottomNav: React.FC = () => {
 
   return (
     <nav
-      className="lg:hidden fixed inset-x-0 bottom-0 z-40 border-t bg-background/90 backdrop-blur supports-[backdrop-filter]:bg-background/75 pb-safe"
+      className={cn(
+        isRail
+          ? 'hidden lg:block sticky top-16 h-[calc(100dvh-4rem)] w-24 shrink-0 border-r bg-background/90 backdrop-blur'
+          : 'lg:hidden fixed inset-x-0 bottom-0 z-40 border-t bg-background/90 backdrop-blur supports-[backdrop-filter]:bg-background/75 pb-safe',
+      )}
       aria-label="Navegação principal"
-      data-testid="bottom-nav"
+      data-testid={isRail ? 'side-rail' : 'bottom-nav'}
     >
-      <ul className="flex h-16 items-stretch justify-around">
+      <ul className={cn(isRail ? 'flex flex-col py-2' : 'flex h-16 items-stretch justify-around')}>
         {tabs.map(tab => {
           const isActive = tab.key === activeTab;
           const Icon = tab.icon;
           return (
-            <li key={tab.key} className="flex-1">
+            <li key={tab.key} className={isRail ? undefined : 'flex-1'}>
               <button
                 type="button"
                 onClick={() => handlePress(tab)}
                 aria-current={isActive ? 'page' : undefined}
                 aria-label={tab.label}
-                data-testid={`bottom-nav-${tab.key}`}
+                data-testid={`${isRail ? 'side-rail' : 'bottom-nav'}-${tab.key}`}
                 className={cn(
-                  'relative flex h-full w-full flex-col items-center justify-center gap-0.5 rounded-none text-[11px] font-medium transition-colors duration-150 active:bg-muted',
-                  isActive ? 'bg-primary/10 text-primary' : 'text-muted-foreground',
+                  'relative flex w-full flex-col items-center justify-center gap-0.5 rounded-none text-[11px] font-medium transition-colors duration-150',
+                  isRail ? 'h-[4.5rem] hover:bg-muted/60' : 'h-full active:bg-muted',
+                  isActive ? 'bg-primary/10 text-primary hover:bg-primary/10' : 'text-muted-foreground',
                 )}
               >
                 <span
                   className={cn(
-                    'absolute inset-x-0 top-0 h-0.5 bg-primary transition-opacity duration-200',
+                    'absolute bg-primary transition-opacity duration-200',
+                    isRail ? 'inset-y-0 left-0 w-1' : 'inset-x-0 top-0 h-0.5',
                     isActive ? 'opacity-100' : 'opacity-0',
                   )}
                   aria-hidden="true"

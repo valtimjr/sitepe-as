@@ -1,14 +1,14 @@
 import React, { useState, useEffect } from 'react';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Skeleton } from '@/components/ui/skeleton';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Badge } from '@/components/ui/badge';
 import { Part, searchParts as searchPartsService } from '@/services/partListService';
 import { MadeWithDyad } from '@/components/made-with-dyad';
-import { Link, useSearchParams } from 'react-router-dom';
+import { useSearchParams } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
-import { ArrowLeft, Tag } from 'lucide-react';
+import { Search, Tag } from 'lucide-react';
 import { ResponsivePopover, ResponsivePopoverContent, ResponsivePopoverTrigger } from '@/components/responsive/ResponsivePopover';
 import AddPartPopover from '@/components/AddPartPopover';
 import { useAppRefresh } from '@/hooks/useAppRefresh';
@@ -53,32 +53,39 @@ const SearchPartsDesktop = () => {
   });
 
   return (
-    <div className="min-h-screen flex flex-col items-center p-4 bg-background text-foreground bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-primary/5 via-background to-background">
-      <h1 className="text-4xl font-extrabold mb-8 mt-8 text-center text-primary dark:text-primary flex items-center gap-3">
-        <img src="/icons/tela_inicial/6.png" alt="" className="h-16 w-auto object-contain" />
-        Pesquisar Peças
-      </h1>
+    <div className="page-shell">
+      <div className="flex items-center gap-3 mb-6">
+        <span className="icon-tile h-12 w-12">
+          <Search className="h-6 w-6" />
+        </span>
+        <div>
+          <h1 className="page-title">Pesquisar Peças</h1>
+          <p className="page-summary">
+            {isLoading ? 'Buscando…' : `${displayedParts.length} ${displayedParts.length === 1 ? 'peça' : 'peças'}`} · {branding.name}
+          </p>
+        </div>
+      </div>
 
-      <Card className="w-full max-w-4xl mx-auto mb-8">
-        <CardHeader>
-          <CardTitle>Buscar Peça ({branding.name})</CardTitle>
-        </CardHeader>
-        <CardContent>
+      <div className="flat-card p-4 mb-8">
           <div className="space-y-4">
             <div>
-              <Label htmlFor="part-search">Código, Descrição ou Tags da Peça</Label>
+              <Label htmlFor="part-search" className="section-label">Código, descrição ou tags</Label>
               <Input
                 id="part-search"
                 type="text"
                 placeholder="Buscar peça por código, descrição ou tags..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full"
+                className="w-full rounded-none mt-1"
               />
             </div>
 
             {isLoading ? (
-              <p className="text-center text-muted-foreground py-4">Carregando peças...</p>
+              <div className="space-y-2" aria-label="Carregando peças" data-testid="search-parts-skeleton">
+                {[0, 1, 2, 3, 4, 5].map(i => (
+                  <Skeleton key={i} className="h-10 w-full rounded-none" />
+                ))}
+              </div>
             ) : displayedParts.length === 0 && searchQuery.length > 0 ? (
               <p className="text-center text-muted-foreground py-4">Nenhuma peça encontrada para "{searchQuery}".</p>
             ) : displayedParts.length === 0 && searchQuery.length === 0 ? (
@@ -153,14 +160,6 @@ const SearchPartsDesktop = () => {
               </div>
             )}
           </div>
-        </CardContent>
-      </Card>
-      <div className="flex justify-center mb-8">
-        <Link to={`/${company}`}>
-          <Button variant="outline" className="flex items-center gap-2">
-            <ArrowLeft className="h-4 w-4" /> Voltar ao Início
-          </Button>
-        </Link>
       </div>
       <MadeWithDyad />
     </div>

@@ -17,6 +17,9 @@ interface PartsListTableProps {
   onReorder: (ids: string[]) => void;
   onRequestRemove: (id: string) => void;
   onEdit: (item: SimplePartItem) => void;
+  /** "desktop": colunas AF e Relacionados, linha selecionada e rodapé com totais. */
+  variant?: 'mobile' | 'desktop';
+  selectedId?: string | null;
 }
 
 /** Tabela da Minha Lista no celular: linhas separadas por traço, alça | peça | Qtd | lixeira. */
@@ -30,8 +33,12 @@ const PartsListTable: React.FC<PartsListTableProps> = ({
   onReorder,
   onRequestRemove,
   onEdit,
+  variant = 'mobile',
+  selectedId = null,
 }) => {
   const dragEnabled = !groups;
+  const isDesktop = variant === 'desktop';
+  const colCount = isDesktop ? 6 : 4;
 
   const renderRow = (item: SimplePartItem) => (
     <PartsListMobileRow
@@ -43,6 +50,8 @@ const PartsListTable: React.FC<PartsListTableProps> = ({
       flash={flashIds.has(item.id)}
       onRequestRemove={onRequestRemove}
       onEdit={onEdit}
+      variant={variant}
+      selected={item.id === selectedId}
     />
   );
 
@@ -76,7 +85,7 @@ const PartsListTable: React.FC<PartsListTableProps> = ({
       return (
         <React.Fragment key={af || '__none'}>
           <TableRow className="border-b bg-muted/40 hover:bg-muted/40" data-testid="parts-list-af-group">
-            <TableCell colSpan={4} className="px-2 py-1.5 text-xs font-bold uppercase tracking-wide text-muted-foreground">
+            <TableCell colSpan={colCount} className="px-2 py-1.5 text-xs font-bold uppercase tracking-wide text-muted-foreground">
               {af ? `AF ${af}` : 'Sem AF'} ({groupItems.length})
             </TableCell>
           </TableRow>
@@ -86,15 +95,19 @@ const PartsListTable: React.FC<PartsListTableProps> = ({
     });
   };
 
-  return (
+  const table = (
     <Table className="table-fixed" data-testid="parts-list-table">
       <TableHeader>
         <TableRow className="hover:bg-transparent">
           <TableHead className="w-9 h-8 p-0">
             <span className="sr-only">Arrastar</span>
           </TableHead>
-          <TableHead className="h-8 pl-0 pr-2 text-xs font-bold">Código / Descrição</TableHead>
-          <TableHead className="w-11 h-8 px-1 text-center text-xs font-bold">Qtd</TableHead>
+          <TableHead className={isDesktop ? 'h-9 pl-0 pr-2 section-label' : 'h-8 pl-0 pr-2 text-xs font-bold'}>
+            {isDesktop ? 'Código · Descrição' : 'Código / Descrição'}
+          </TableHead>
+          {isDesktop && <TableHead className="w-28 h-9 px-2 section-label">AF</TableHead>}
+          {isDesktop && <TableHead className="w-36 h-9 px-2 section-label">Relacionados</TableHead>}
+          <TableHead className={isDesktop ? 'w-16 h-9 px-1 text-center section-label' : 'w-11 h-8 px-1 text-center text-xs font-bold'}>Qtd</TableHead>
           <TableHead className="w-10 h-8 p-0">
             <span className="sr-only">Remover</span>
           </TableHead>
@@ -108,6 +121,23 @@ const PartsListTable: React.FC<PartsListTableProps> = ({
         <TableBody>{renderGroups()}</TableBody>
       )}
     </Table>
+  );
+
+  if (!isDesktop) return table;
+
+  const units = items.reduce((sum, i) => sum + (Number(i.quantidade) || 0), 0);
+  return (
+    <div className="flat-card">
+      {table}
+      <div className="flex flex-wrap items-center justify-between gap-2 border-t bg-muted/30 px-3 py-2 text-xs text-muted-foreground" data-testid="parts-list-footer">
+        <span className="font-semibold text-foreground/80">
+          {items.length} {items.length === 1 ? 'peça' : 'peças'} · {units} {units === 1 ? 'unidade' : 'unidades'}
+        </span>
+        <span className="flex items-center gap-1.5">
+          <span className="kbd">↑↓</span> navegar · <span className="kbd">Enter</span> editar · <span className="kbd">Del</span> remover
+        </span>
+      </div>
+    </div>
   );
 };
 
