@@ -59,6 +59,9 @@ export async function mockCatalog(page: Page) {
     await route.fulfill({ json: LISTS });
   });
   await page.route(/\/rest\/v1\/parts(\?|$)/, route => route.fulfill({ json: [], headers: { 'content-range': '*/0' } }));
+  await page.route(/\/rest\/v1\/rpc\/parts_catalog_version/, route =>
+    route.fulfill({ json: [{ total_count: 0, max_updated_at: null }] }),
+  );
   await page.route(/\/rest\/v1\/afs(\?|$)/, route =>
     route.fulfill({ json: [{ id: 'af-1', af_number: 'AF-123', descricao: 'Frota de teste' }], headers: { 'content-range': '0-0/1' } }),
   );

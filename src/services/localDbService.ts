@@ -3,7 +3,7 @@ import { v4 as uuidv4 } from 'uuid';
 import { DailyApontamento, MonthlyApontamento, DailyServiceOrder, Part as SupabasePart, Af as SupabaseAf } from '@/types/supabase';
 import { Network } from '@capacitor/network';
 import { CompanyType } from '@/types/company';
-import { normalizeSearch } from '@/lib/textNormalize';
+import { sortPartsByPriority } from '@/lib/partSearchRank';
 
 // Use the strict types from supabase.ts for local storage interfaces
 export interface Part extends SupabasePart {
@@ -135,15 +135,10 @@ export const getLocalParts = async (company: CompanyType): Promise<Part[]> => {
   return localDb.parts.where('company').equals(company).toArray();
 };
 
+/** Busca no que estiver salvo no aparelho, com a mesma prioridade da busca do servidor. */
 export const searchLocalParts = async (query: string, company: CompanyType): Promise<Part[]> => {
-  const normalizedQuery = normalizeSearch(query);
   const allParts = await localDb.parts.where('company').equals(company).toArray();
-  if (!normalizedQuery) return allParts;
-  const escapedWords = normalizedQuery.split(/\s+/).filter(Boolean).map(word => word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
-  const regexPattern = new RegExp(escapedWords.join('.*'));
-  return allParts.filter(part =>
-    [part.name, part.codigo, part.descricao, part.tags].some(field => !!field && regexPattern.test(normalizeSearch(field)))
-  );
+  return sortPartsByPriority(allParts, query);
 };
 
 export const updateLocalPart = async (updatedPart: Part): Promise<void> => {

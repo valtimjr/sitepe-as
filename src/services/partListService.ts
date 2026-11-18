@@ -2,10 +2,8 @@ import { v4 as uuidv4 } from 'uuid';
 import Papa from 'papaparse';
 import {
   localDb,
-  bulkPutLocalParts,
   getLocalParts,
   searchLocalParts,
-  updateLocalPart,
   bulkPutLocalAfs,
   getLocalAfs,
   isOnline,
@@ -32,6 +30,13 @@ import { supabase } from '@/integrations/supabase/client';
 import { DailyApontamento, MonthlyApontamento, RelatedPart, Part as SupabasePart, DailyServiceOrder, ServiceOrderData, Af as SupabaseAf, ServiceOrderPart } from '@/types/supabase';
 import { CompanyType } from '@/types/company';
 import { normalizeSearch } from '@/lib/textNormalize';
+import {
+  getFullCatalog,
+  getReadyCatalogIndex,
+  searchCatalog,
+  upsertCatalogParts,
+  removeCatalogParts,
+} from '@/services/partsCatalog';
 import {
   getListsData,
   getActiveList,
@@ -197,56 +202,6 @@ export const clearSimplePartsList = async (company: CompanyType) => {
 
 // --- Parts Management ---
 
-const sortPartsByPriority = (parts: Part[], query: string): Part[] => {
-  if (!query) return parts;
-  
-  const getScore = (part: Part): number => {
-    const lowerQuery = normalizeSearch(query);
-    const partTags = normalizeSearch(part.tags);
-    const partCode = normalizeSearch(part.codigo);
-    const partName = normalizeSearch(part.name);
-    const partDesc = normalizeSearch(part.descricao);
-
-    // 1- tag
-    if (partTags && partTags.includes(lowerQuery)) {
-      return 1;
-    }
-
-    // 2- código (somente se o número do código for exatamente igual)
-    if (partCode === lowerQuery) {
-      return 2;
-    }
-
-    // 3- Nome
-    if (partName && partName.includes(lowerQuery)) {
-      return 3;
-    }
-
-    // 4- Descrição
-    if (partDesc && partDesc.includes(lowerQuery)) {
-      return 4;
-    }
-
-    // 5- Código (caso o número não seja exatamente igual, mas contém o termo)
-    if (partCode && partCode.includes(lowerQuery)) {
-      return 5;
-    }
-
-    return 10;
-  };
-
-  return [...parts].sort((a, b) => {
-    const scoreA = getScore(a);
-    const scoreB = getScore(b);
-    
-    if (scoreA !== scoreB) {
-      return scoreA - scoreB;
-    }
-    
-    return a.codigo.localeCompare(b.codigo);
-  });
-};
-
 type UnaccentSearchRow = Part & { total_count: number };
 
 /** Busca no servidor ignorando acentos (RPC search_parts_unaccent). */
@@ -264,26 +219,28 @@ const searchPartsRpc = async (query: string, company: CompanyType, limit: number
   return { parts, totalCount };
 };
 
+/** Catálogo completo no aparelho primeiro; senão o servidor (já ordenado por prioridade). */
 export const searchPartsPaginated = async (query: string, company: CompanyType, page: number = 1, pageSize: number = 50): Promise<{ parts: Part[], totalCount: number }> => {
   const offset = (page - 1) * pageSize;
+  const index = await getReadyCatalogIndex(company);
+  if (index) return searchCatalog(index, query, pageSize, offset);
   try {
-    const { parts, totalCount } = await searchPartsRpc(query.trim(), company, pageSize, offset);
-    return { parts: sortPartsByPriority(parts, query), totalCount };
+    return await searchPartsRpc(query.trim(), company, pageSize, offset);
   } catch {
     const localResults = await searchLocalParts(query, company);
-    const sortedLocal = sortPartsByPriority(localResults as Part[], query);
-    return { parts: sortedLocal.slice(offset, offset + pageSize) as Part[], totalCount: sortedLocal.length };
+    return { parts: localResults.slice(offset, offset + pageSize) as Part[], totalCount: localResults.length };
   }
 };
 
 export const searchParts = async (query: string, company: CompanyType): Promise<Part[]> => {
   if (!normalizeSearch(query)) return [];
+  const index = await getReadyCatalogIndex(company);
+  if (index) return searchCatalog(index, query).parts;
   try {
     const { parts } = await searchPartsRpc(query.trim(), company, 100, 0);
-    return sortPartsByPriority(parts, query);
+    return parts;
   } catch {
-    const localResults = await searchLocalParts(query, company);
-    return sortPartsByPriority(localResults as Part[], query);
+    return (await searchLocalParts(query, company)) as Part[];
   }
 };
 
@@ -313,17 +270,8 @@ export const getFrequentPartsForProfession = async (professionCode: number, comp
   }
 };
 
-export const getParts = async (company: CompanyType): Promise<Part[]> => {
-  const localParts = await getLocalParts(company);
-  if (localParts.length > 0) return localParts as Part[];
-  const tableName = getPartsTable(company);
-  const { data } = await supabase.from(tableName).select('*');
-  if (data) {
-    const partsWithCompany = data.map(p => ({ ...p, company }));
-    await bulkPutLocalParts(partsWithCompany);
-  }
-  return (data || []) as Part[];
-};
+/** Catálogo completo (baixado em páginas e salvo no aparelho). */
+export const getParts = async (company: CompanyType): Promise<Part[]> => getFullCatalog(company);
 
 // Cache por empresa|código (null = não existe no cadastro)
 const partsByCodeCache = new Map<string, Part | null>();
@@ -372,19 +320,19 @@ export const addPart = async (part: Omit<Part, 'id'>, company: CompanyType): Pro
   const tableName = getPartsTable(company);
   const { data, error } = await supabase.from(tableName).insert([part]).select().single();
   if (error) throw error;
-  if (data) await localDb.parts.add({ ...data, company });
+  if (data) await upsertCatalogParts(company, [data as Part]);
 };
 
 export const updatePart = async (updatedPart: Part, company: CompanyType): Promise<void> => {
   const tableName = getPartsTable(company);
   await supabase.from(tableName).update({ codigo: updatedPart.codigo, descricao: updatedPart.descricao, tags: updatedPart.tags, name: updatedPart.name, itens_relacionados: updatedPart.itens_relacionados || [] }).eq('id', updatedPart.id);
-  await updateLocalPart({ ...updatedPart, company });
+  await upsertCatalogParts(company, [updatedPart]);
 };
 
 export const deletePart = async (id: string, company: CompanyType): Promise<void> => {
   const tableName = getPartsTable(company);
   await supabase.from(tableName).delete().eq('id', id);
-  await localDb.parts.delete(id);
+  await removeCatalogParts(company, [id]);
 };
 
 export const getAllPartsForExport = async (company: CompanyType): Promise<Part[]> => {
@@ -470,8 +418,7 @@ export const getAllAfsForExport = async (company: CompanyType): Promise<Af[]> =>
 export const importParts = async (parts: Part[], company: CompanyType): Promise<void> => {
   const tableName = getPartsTable(company);
   await supabase.from(tableName).upsert(parts, { onConflict: 'id' });
-  const partsWithCompany = parts.map(p => ({ ...p, company }));
-  await bulkPutLocalParts(partsWithCompany);
+  await upsertCatalogParts(company, parts);
 };
 
 export const importAfs = async (afs: Af[], company: CompanyType): Promise<void> => {
@@ -511,7 +458,7 @@ export const cleanupEmptyParts = async (company: CompanyType): Promise<number> =
   if (data && data.length > 0) {
     const ids = data.map(p => p.id);
     await supabase.from(tableName).delete().in('id', ids);
-    await localDb.parts.bulkDelete(ids);
+    await removeCatalogParts(company, ids);
     return ids.length;
   }
   return 0;

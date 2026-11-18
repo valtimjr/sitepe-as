@@ -19,7 +19,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { useCompany } from '@/context/CompanyContext';
 import LoginModal from './LoginModal';
-import AddPartPopover from './AddPartPopover';
+import PartQuickResults, { moveActiveIndex } from '@/components/search/PartQuickResults';
 import { useIsCompact } from '@/hooks/use-compact';
 import { useMobileNav } from '@/context/MobileNavContext';
 import { useHideOnScroll } from '@/hooks/useScrollDirection';
@@ -42,20 +42,25 @@ const AppHeader: React.FC = () => {
   const location = useLocation();
   const [query, setQuery] = useState('');
   const [showResults, setShowResults] = useState(false);
+  const [activeIndex, setActiveIndex] = useState(-1);
   const [isLoginModalOpen, setIsLoginModalOpen] = useState(false);
   const isCompact = useIsCompact();
   const { setMoreOpen, setSearchOpen } = useMobileNav();
   const isHiddenOnScroll = useHideOnScroll({ enabled: isCompact });
   const searchContainerRef = useRef<HTMLDivElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
-  const { parts: searchResults, isLoading: isSearching } = usePartSearch({
-    query: isCompact ? '' : query,
+
+  const isLoginPage = location.pathname === '/login';
+  // No Início a busca fica no corpo da página
+  const isHomePage = location.pathname.replace(/\/+$/, '') === `/${company}`;
+  const showHeaderSearch = !isLoginPage && !isHomePage;
+
+  const { parts: searchResults, isLoading: isSearching, catalog } = usePartSearch({
+    query: isCompact || !showHeaderSearch ? '' : query,
     company,
     pageSize: 6,
     singlePage: true,
   });
-
-  const isLoginPage = location.pathname === '/login';
   const [isOffline, setIsOffline] = useState(false);
 
   // Monitor de conexão com o Supabase: só mostra aviso quando cai
@@ -114,6 +119,7 @@ const AppHeader: React.FC = () => {
     navigate(`/${company}/search-parts?q=${encodeURIComponent(value)}`);
     setQuery('');
     setShowResults(false);
+    setActiveIndex(-1);
     searchInputRef.current?.blur();
   };
 
@@ -181,7 +187,7 @@ const AppHeader: React.FC = () => {
 
         {/* Centro: busca fixa (desktop) */}
         <div className="flex-1 min-w-0">
-          {!isLoginPage && (
+          {showHeaderSearch && (
             <div ref={searchContainerRef} className="relative hidden lg:block max-w-2xl mx-auto">
               <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
               <input
@@ -195,9 +201,20 @@ const AppHeader: React.FC = () => {
                 onChange={(e) => {
                   setQuery(e.target.value);
                   setShowResults(true);
+                  setActiveIndex(-1);
                 }}
                 onKeyDown={(e) => {
-                  if (e.key === 'Enter') goToSearch(query);
+                  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+                    if (!searchResults.length) return;
+                    e.preventDefault();
+                    setShowResults(true);
+                    const step = e.key === 'ArrowDown' ? 1 : -1;
+                    setActiveIndex(i => moveActiveIndex(i, step, searchResults.length));
+                  }
+                  if (e.key === 'Enter') {
+                    const active = showResults ? searchResults[activeIndex] : undefined;
+                    goToSearch(active ? active.codigo : query);
+                  }
                   if (e.key === 'Escape') {
                     setShowResults(false);
                     e.currentTarget.blur();
@@ -209,35 +226,17 @@ const AppHeader: React.FC = () => {
               <span className="kbd pointer-events-none absolute right-3 top-1/2 -translate-y-1/2">/</span>
 
               {showResults && query.trim() && (
-                <div className="absolute top-full inset-x-0 mt-1 flat-card shadow-lg overflow-hidden z-[100]">
-                  <div className="section-label px-3 py-2 border-b bg-muted/30 flex items-center gap-2">
-                    Resultados rápidos
-                    {isSearching && <Loader2 className="h-3 w-3 animate-spin" />}
-                  </div>
-                  {!isSearching && searchResults.length === 0 && (
-                    <p className="px-3 py-4 text-sm text-muted-foreground">Nenhuma peça encontrada.</p>
-                  )}
-                  {searchResults.map(part => (
-                    <div
-                      key={part.id}
-                      className="px-3 py-2.5 hover:bg-primary/5 cursor-pointer border-b last:border-0 flex items-center justify-between gap-3"
-                      onClick={() => goToSearch(part.codigo)}
-                    >
-                      <div className="flex-1 min-w-0">
-                        <div className="font-bold text-sm text-primary">{part.codigo}</div>
-                        <div className="text-xs text-muted-foreground line-clamp-1">{part.name || part.descricao}</div>
-                      </div>
-                      <AddPartPopover part={part} company={company} />
-                    </div>
-                  ))}
-                  <button
-                    type="button"
-                    className="w-full px-3 py-2 text-center text-xs font-semibold text-muted-foreground bg-muted/30 hover:bg-muted/60"
-                    onClick={() => goToSearch(query)}
-                  >
-                    Enter para ver todos os resultados
-                  </button>
-                </div>
+                <PartQuickResults
+                  query={query}
+                  parts={searchResults}
+                  isLoading={isSearching}
+                  company={company}
+                  onSelect={part => goToSearch(part.codigo)}
+                  onSeeAll={() => goToSearch(query)}
+                  activeIndex={activeIndex}
+                  onActiveIndexChange={setActiveIndex}
+                  catalogProgress={catalog}
+                />
               )}
             </div>
           )}

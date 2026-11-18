@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useCompany } from '@/context/CompanyContext';
 import { useSession } from '@/components/SessionContextProvider';
 import { matchesQuery } from '@/lib/textNormalize';
+import { useCatalogState } from '@/hooks/usePartsCatalogSync';
 import {
   searchParts,
   getFrequentPartsForProfession,
@@ -87,6 +88,8 @@ export const usePartSearch = ({ enabled = true }: { enabled?: boolean } = {}) =>
   const [searchResults, setSearchResults] = useState<Part[]>([]);
   const [isSearching, setIsSearching] = useState(false);
   const requestId = useRef(0);
+  const catalog = useCatalogState(company);
+  const catalogReady = catalog.status === 'ready';
 
   useEffect(() => {
     const q = query.trim();
@@ -106,9 +109,10 @@ export const usePartSearch = ({ enabled = true }: { enabled?: boolean } = {}) =>
       } finally {
         if (id === requestId.current) setIsSearching(false);
       }
-    }, 300);
+    }, catalogReady ? 150 : 300);
     return () => clearTimeout(timer);
-  }, [query, company]);
+    // catalog.revision: refaz a busca quando o catálogo termina de baixar ou muda
+  }, [query, company, catalogReady, catalog.revision]);
 
   const favoriteCodes = useMemo(() => new Set(favoriteParts.map(codeOf)), [favoriteParts]);
   const frequentCodes = useMemo(() => new Set(frequentParts.map(codeOf)), [frequentParts]);

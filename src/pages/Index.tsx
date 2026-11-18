@@ -2,10 +2,11 @@ import React, { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { format } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
-import { ArrowRight, Database, Clock, List, ClipboardList, CalendarDays, Menu, Search, type LucideIcon } from 'lucide-react';
+import { ArrowRight, Database, Clock, List, ClipboardList, CalendarDays, Menu, type LucideIcon } from 'lucide-react';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useSession } from '@/components/SessionContextProvider';
-import { getParts, getAfsFromService, getDailyServiceOrders, getApontamentos } from '@/services/partListService';
+import { getAfsFromService, getDailyServiceOrders, getApontamentos } from '@/services/partListService';
+import HomeSearch from '@/components/home/HomeSearch';
 import { getListsData, type LocalList } from '@/services/localListStorage';
 import { getMenuStructure } from '@/services/customListService';
 import { useCompany } from '@/context/CompanyContext';
@@ -60,7 +61,6 @@ const Index = () => {
   const isCompact = useIsCompact();
   const navigate = useNavigate();
   const [summary, setSummary] = useState<HomeSummary | null>(null);
-  const [query, setQuery] = useState('');
   const [recent, setRecent] = useState<string[]>(() => loadRecent());
 
   const canAccessAdmin = checkPageAccess('/admin');
@@ -70,8 +70,9 @@ const Index = () => {
     document.title = `Início - AutoBoard (${branding.name})`;
   }, [branding.name]);
 
+  // O catálogo de peças é sincronizado no layout (usePartsCatalogSync)
   useEffect(() => {
-    Promise.all([getParts(company), getAfsFromService(company)]).catch(error => {
+    getAfsFromService(company).catch(error => {
       console.warn('Falha no pré-carregamento de dados em segundo plano.', error);
     });
   }, [company]);
@@ -176,27 +177,7 @@ const Index = () => {
         <HomeSkeleton />
       ) : (
         <div className="space-y-6">
-          <form
-            className="relative"
-            onSubmit={(e) => {
-              e.preventDefault();
-              goToSearch(query);
-            }}
-          >
-            <Search className="pointer-events-none absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-muted-foreground" />
-            <input
-              type="search"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="Buscar peça por código, descrição ou tags"
-              aria-label="Buscar peça"
-              autoComplete="off"
-              data-search-shortcut="primary"
-              data-testid="home-search-input"
-              className="h-12 w-full rounded-none border bg-card pl-12 pr-12 text-base shadow-sm outline-none focus:border-primary"
-            />
-            <span className="kbd pointer-events-none absolute right-4 top-1/2 -translate-y-1/2">/</span>
-          </form>
+          <HomeSearch company={company} onSearch={goToSearch} />
 
           <section>
             <span className="section-label mb-2 block">Atalhos</span>

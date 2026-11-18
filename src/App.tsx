@@ -30,6 +30,7 @@ import { CompanyProvider, DEFAULT_COMPANY } from "./context/CompanyContext";
 import { MobileNavProvider, useMobileNav } from "./context/MobileNavContext";
 import { useIsCompact } from "./hooks/use-compact";
 import { useAndroidBackButton } from "./hooks/useAndroidBackButton";
+import { usePartsCatalogSync } from "./hooks/usePartsCatalogSync";
 import BottomNav from "./components/mobile/BottomNav";
 import MobileMoreDrawer from "./components/mobile/MobileMoreDrawer";
 import MobileSearchOverlay from "./components/mobile/MobileSearchOverlay";
@@ -68,6 +69,7 @@ const CompanyLayout = () => {
   const { pathname, search, hash } = useLocation();
   const { company } = useParams<{ company: string }>();
   useAndroidBackButton();
+  usePartsCatalogSync(DEFAULT_COMPANY);
 
   // Fecha o "Mais" e a busca ao navegar
   useEffect(() => {
