@@ -1,9 +1,10 @@
-import React, { useCallback, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { ClipboardList, FolderTree, Home, List, MoreHorizontal, Search, type LucideIcon } from 'lucide-react';
 import { useCompany } from '@/context/CompanyContext';
 import { useMobileNav, type RailPanel } from '@/context/MobileNavContext';
 import SideRailPanel, { type RailPhase } from '@/components/rail/SideRailPanel';
+import NavIndicator from '@/components/nav/NavIndicator';
 import LoginModal from '@/components/LoginModal';
 import { useKeyboardOpen } from '@/hooks/useKeyboardOpen';
 import { tap } from '@/lib/haptics';
@@ -17,6 +18,8 @@ interface Tab {
   icon: LucideIcon;
   path?: string;
 }
+
+const prefersReducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 interface BottomNavProps {
   /** "rail": trilho vertical do desktop (Catálogo no lugar de Pesquisar). */
@@ -53,7 +56,7 @@ const BottomNav: React.FC<BottomNavProps> = ({ layout = 'bottom' }) => {
   ];
 
   const pathname = location.pathname.replace(/\/+$/, '');
-  const routeTab = tabs.find(t => t.path && t.path === pathname)?.key ?? (isRail ? undefined : 'more');
+  const routeTab = tabs.find(t => t.path && t.path === pathname)?.key;
   const activeTab: TabKey | undefined = isRail
     ? railPanel ?? routeTab
     : isMoreOpen
@@ -61,6 +64,32 @@ const BottomNav: React.FC<BottomNavProps> = ({ layout = 'bottom' }) => {
       : isSearchOpen
         ? 'search'
         : routeTab;
+
+  // Fechamento do painel: o destaque reaparece no botão do painel e só depois volta para a página atual
+  const [returnReady, setReturnReady] = useState(false);
+  useEffect(() => {
+    if (railPhase !== 'closing') {
+      setReturnReady(false);
+      return;
+    }
+    const t = window.setTimeout(() => setReturnReady(true), prefersReducedMotion() ? 0 : 150);
+    return () => window.clearTimeout(t);
+  }, [railPhase]);
+
+  const railOpen = railPanel !== null || railPhase === 'opening' || railPhase === 'open';
+  const indicatorTarget: TabKey | null = isRail
+    ? railOpen || (railPhase === 'closing' && !returnReady)
+      ? railAnchor ?? null
+      : routeTab ?? null
+    : activeTab ?? null;
+
+  // O painel só espera o destaque quando ele precisa viajar até o botão (fixado ao abrir)
+  const openDelayRef = useRef(0);
+  if (isRail && railPhase === 'closed') {
+    openDelayRef.current = railPanel && routeTab && routeTab !== railPanel && !prefersReducedMotion() ? 90 : 0;
+  }
+
+  const getButton = useCallback((key: TabKey) => buttonRefs.current[key] ?? null, []);
 
   if (!isRail && keyboardOpen) return null;
 
@@ -104,7 +133,7 @@ const BottomNav: React.FC<BottomNavProps> = ({ layout = 'bottom' }) => {
       data-testid={isRail ? 'side-rail' : 'bottom-nav'}
       data-rail-state={isRail ? railPhase : undefined}
     >
-      <ul className={cn(isRail ? 'flex flex-col py-2' : 'flex h-16 items-stretch justify-around')}>
+      <ul className={cn('relative isolate', isRail ? 'rail-list flex flex-col py-2' : 'flex h-16 items-stretch justify-around')}>
         {tabs.map((tab, index) => {
           const isActive = tab.key === activeTab;
           const Icon = tab.icon;
@@ -126,28 +155,22 @@ const BottomNav: React.FC<BottomNavProps> = ({ layout = 'bottom' }) => {
                 data-rail-anchor={isRail && tab.key === railAnchor ? 'true' : undefined}
                 style={isRail ? ({ '--i': index } as React.CSSProperties) : undefined}
                 data-testid={`${isRail ? 'side-rail' : 'bottom-nav'}-${tab.key}`}
+                data-active={isActive ? 'true' : undefined}
                 className={cn(
-                  'relative flex w-full flex-col items-center justify-center gap-0.5 rounded-none text-[11px] font-medium transition-colors duration-150',
-                  isRail ? 'rail-icon group h-[4.5rem] hover:z-10 focus-visible:z-10' : 'h-full active:bg-muted',
+                  'relative flex w-full flex-col items-center justify-center gap-0.5 rounded-none text-[11px] font-medium transition-colors duration-200',
+                  isRail ? 'rail-icon group h-[4.5rem] hover:z-10 focus-visible:z-10' : 'h-full',
                   isActive ? 'text-primary' : 'text-muted-foreground',
-                  isActive && !isRail && 'bg-primary/10',
+                  !isActive && !isRail && 'active:bg-muted',
                 )}
               >
                 {isRail ? (
-                  // "Cartão" que sobe no hover; o botão parado continua sendo a área clicável
+                  // "Cartão" que sobe no hover; o fundo do ativo vem do destaque deslizante
                   <span
                     className={cn(
                       'rail-tile pointer-events-none absolute inset-y-0 inset-x-1 flex flex-col items-center justify-center gap-0.5',
-                      isActive ? 'bg-primary/10' : 'group-hover:bg-muted/60',
+                      !isActive && 'group-hover:bg-muted/60',
                     )}
                   >
-                    <span
-                      className={cn(
-                        'absolute inset-y-0 left-0 w-1 bg-primary transition-opacity duration-200',
-                        isActive ? 'opacity-100' : 'opacity-0',
-                      )}
-                      aria-hidden="true"
-                    />
                     <span className="flex h-7 items-center justify-center">
                       <Icon className={cn('h-5 w-5', isActive && 'stroke-[2.5]')} data-rail-icon="" />
                     </span>
@@ -157,13 +180,6 @@ const BottomNav: React.FC<BottomNavProps> = ({ layout = 'bottom' }) => {
                   </span>
                 ) : (
                   <>
-                    <span
-                      className={cn(
-                        'absolute inset-x-0 top-0 h-0.5 bg-primary transition-opacity duration-200',
-                        isActive ? 'opacity-100' : 'opacity-0',
-                      )}
-                      aria-hidden="true"
-                    />
                     <span className="flex h-7 items-center justify-center">
                       <Icon className={cn('h-5 w-5', isActive && 'stroke-[2.5]')} />
                     </span>
@@ -174,6 +190,17 @@ const BottomNav: React.FC<BottomNavProps> = ({ layout = 'bottom' }) => {
             </li>
           );
         })}
+        {/* Último filho para que os botões já existam ao medir; -z-10 o mantém atrás deles */}
+        <li className="contents" aria-hidden="true">
+          <NavIndicator
+            targetKey={indicatorTarget}
+            getButton={getButton}
+            orientation={isRail ? 'vertical' : 'horizontal'}
+            duration={isRail ? (railOpen ? 260 : 420) : 360}
+            hidden={isRail && railPhase === 'open'}
+            testId={isRail ? 'side-rail-indicator' : 'bottom-nav-indicator'}
+          />
+        </li>
       </ul>
       {isRail && (
         <>
@@ -183,6 +210,7 @@ const BottomNav: React.FC<BottomNavProps> = ({ layout = 'bottom' }) => {
             onLogin={openLogin}
             onPhaseChange={setRailPhase}
             getAnchor={getAnchor}
+            openDelay={openDelayRef.current}
           />
           <LoginModal isOpen={isLoginOpen} onOpenChange={setIsLoginOpen} />
         </>

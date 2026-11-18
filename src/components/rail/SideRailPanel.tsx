@@ -15,6 +15,8 @@ interface SideRailPanelProps {
   onPhaseChange: (phase: RailPhase) => void;
   /** Botão da barra de onde o painel nasce (origem do FLIP e destino do foco ao fechar). */
   getAnchor: (panel: Exclude<RailPanel, null>) => HTMLElement | null;
+  /** Atraso extra da abertura (ms), enquanto o destaque da barra viaja até o botão. */
+  openDelay?: number;
 }
 
 const PANELS: Record<Exclude<RailPanel, null>, { title: string; icon: LucideIcon }> = {
@@ -59,7 +61,7 @@ const flip = (el: HTMLElement, source: Element, reverse: boolean, delay = 0, tar
 const isFiniteAnimation = (a: Animation) => a.effect?.getTiming().iterations !== Infinity;
 
 /** Painel não modal que se expande a partir da barra lateral do computador. */
-const SideRailPanel: React.FC<SideRailPanelProps> = ({ panel, onClose, onLogin, onPhaseChange, getAnchor }) => {
+const SideRailPanel: React.FC<SideRailPanelProps> = ({ panel, onClose, onLogin, onPhaseChange, getAnchor, openDelay = 0 }) => {
   const { session, profile } = useSession();
   const [shown, setShown] = useState<RailPanel>(null);
   const [phase, setPhase] = useState<RailPhase>('closed');
@@ -67,6 +69,8 @@ const SideRailPanel: React.FC<SideRailPanelProps> = ({ panel, onClose, onLogin, 
   const phaseRef = useRef(phase);
   const shownRef = useRef(shown);
   const prevRef = useRef<{ phase: RailPhase; shown: RailPanel }>({ phase: 'closed', shown: null });
+  const openDelayRef = useRef(openDelay);
+  openDelayRef.current = openDelay;
   const rootRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
@@ -114,7 +118,7 @@ const SideRailPanel: React.FC<SideRailPanelProps> = ({ panel, onClose, onLogin, 
       : phase === 'opening'
         ? flipsRef.current
         : (rootRef.current?.getAnimations({ subtree: true }) ?? []).filter(isFiniteAnimation);
-    const t = window.setTimeout(finish, reduced ? 150 : MAX_PHASE_MS);
+    const t = window.setTimeout(finish, reduced ? 150 : MAX_PHASE_MS + (phase === 'opening' ? openDelayRef.current : 0));
     if (animations.length) Promise.allSettled(animations.map(a => a.finished)).then(finish);
     return () => {
       done = true;
@@ -146,9 +150,10 @@ const SideRailPanel: React.FC<SideRailPanelProps> = ({ panel, onClose, onLogin, 
     const label = anchor.querySelector('[data-rail-label]');
     const icon = anchor.querySelector('[data-rail-icon]');
     const iconSvg = iconRef.current?.querySelector('svg');
+    const extra = opened ? openDelayRef.current : 0;
     const animations = [
-      iconRef.current && icon && iconSvg ? flip(iconRef.current, icon, closing, 0, iconSvg) : null,
-      titleRef.current && label ? flip(titleRef.current, label, closing, 30) : null,
+      iconRef.current && icon && iconSvg ? flip(iconRef.current, icon, closing, extra, iconSvg) : null,
+      titleRef.current && label ? flip(titleRef.current, label, closing, 30 + extra) : null,
     ];
     flipsRef.current = animations.filter((a): a is Animation => a !== null);
   }, [phase, shown, getAnchor]);
@@ -194,7 +199,9 @@ const SideRailPanel: React.FC<SideRailPanelProps> = ({ panel, onClose, onLogin, 
       data-panel={shown}
       data-testid="side-rail-panel"
       className="absolute inset-y-0 left-0 z-40 flex w-[360px] flex-col"
-      style={{ pointerEvents: phase === 'closing' ? 'none' : undefined }}
+      style={
+        { pointerEvents: phase === 'closing' ? 'none' : undefined, '--rail-open-delay': `${openDelay}ms` } as React.CSSProperties
+      }
     >
       <div className="rail-panel-bg absolute inset-0 border-r bg-background shadow-xl" aria-hidden="true" />
 

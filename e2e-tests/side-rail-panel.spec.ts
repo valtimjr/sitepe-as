@@ -111,6 +111,54 @@ test.describe('Painel que se expande da barra lateral (computador)', () => {
     await expect.poll(() => tile.evaluate(el => getComputedStyle(el).transform)).toBe('none');
   });
 
+  test('o destaque desliza até o botão clicado', async ({ page }) => {
+    const indicator = page.getByTestId('side-rail-indicator');
+    const list = page.getByTestId('side-rail-list');
+    await list.click();
+    await expect(page).toHaveURL(/\/usina_vale\/parts-list$/);
+    await expect
+      .poll(async () => {
+        const [a, b] = await Promise.all([indicator.boundingBox(), list.boundingBox()]);
+        return a && b ? Math.round(Math.abs(a.y - b.y)) : -1;
+      })
+      .toBe(0);
+  });
+
+  test('o Catálogo esconde o destaque e ele volta à página atual ao fechar', async ({ page }) => {
+    const surface = page.getByTestId('side-rail-indicator').locator('.nav-indicator-surface');
+    const indicator = page.getByTestId('side-rail-indicator');
+    const home = page.getByTestId('side-rail-home');
+
+    await page.getByTestId('side-rail-catalog').click();
+    await expect(page.getByTestId('side-rail-panel').getByRole('link', { name: /Freios/ })).toBeVisible();
+    await expect.poll(() => surface.evaluate(el => getComputedStyle(el).opacity)).toBe('0');
+
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('side-rail-panel')).toBeHidden();
+    await expect.poll(() => surface.evaluate(el => getComputedStyle(el).opacity)).toBe('1');
+    await expect
+      .poll(async () => {
+        const [a, b] = await Promise.all([indicator.boundingBox(), home.boundingBox()]);
+        return a && b ? Math.round(Math.abs(a.y - b.y)) : -1;
+      })
+      .toBe(0);
+  });
+
+  test('com "reduzir movimento" o destaque não desliza', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    const indicator = page.getByTestId('side-rail-indicator');
+    await page.getByTestId('side-rail-orders').click();
+    const transformAnimations = () =>
+      indicator.evaluate(el =>
+        el
+          .getAnimations({ subtree: true })
+          .filter(a => (a.effect as KeyframeEffect | null)?.getKeyframes().some(k => 'transform' in k)).length,
+      );
+    expect(await transformAnimations()).toBe(0);
+    await expect(page).toHaveURL(/\/usina_vale\/service-orders$/);
+    expect(await transformAnimations()).toBe(0);
+  });
+
   test('com "reduzir movimento" a cascata não tem atraso', async ({ page }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.getByTestId('side-rail-catalog').click();

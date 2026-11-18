@@ -165,6 +165,7 @@
   /* Painel que se expande da barra lateral (computador) */
   .rail-panel-bg {
     @apply animate-rail-expand;
+    animation-delay: var(--rail-open-delay, 0ms);
     will-change: clip-path, opacity;
   }
   [data-rail-panel][data-state="open"] .rail-panel-bg {
@@ -172,11 +173,12 @@
   }
   [data-rail-panel][data-state="closing"] .rail-panel-bg {
     @apply animate-rail-collapse;
+    animation-delay: 0ms;
   }
   /* Cascata: --i é a posição do item; só os 10 primeiros recebem atraso */
   .rail-cascade {
     @apply animate-cascade-in;
-    animation-delay: calc(min(var(--i, 0), 10) * 40ms + var(--cascade-base, 300ms));
+    animation-delay: calc(min(var(--i, 0), 10) * 40ms + var(--cascade-base, 300ms) + var(--rail-open-delay, 0ms));
   }
   [data-rail-panel][data-state="closing"] .rail-cascade {
     @apply animate-cascade-out;
@@ -214,6 +216,31 @@
   [data-rail-state="closed"] .rail-icon:active .rail-tile {
     transform: translateY(-2px) scale(1.02);
   }
+  /* Destaque deslizante do botão ativo: é "absorvido" pelo painel e reaparece no fechamento */
+  .nav-indicator-surface {
+    transition: transform 300ms ease-out, box-shadow 300ms ease-out;
+  }
+  [data-rail-state="opening"] .nav-indicator-surface {
+    @apply animate-rail-fade-out;
+    animation-delay: 120ms;
+  }
+  [data-rail-state="open"] .nav-indicator-surface {
+    opacity: 0;
+  }
+  [data-rail-state="closing"] .nav-indicator-surface {
+    @apply animate-rail-fade-in;
+  }
+  /* Hover "Dock" no ativo: o destaque sobe junto com o conteúdo (uma única sombra) */
+  [data-rail-state="closed"] .rail-list:has(.rail-icon[data-active="true"]:is(:hover, :focus-visible)) .nav-indicator-surface {
+    @apply shadow-lg;
+    transform: translateY(-4px) scale(1.06);
+  }
+  [data-rail-state="closed"] .rail-list:has(.rail-icon[data-active="true"]:active) .nav-indicator-surface {
+    transform: translateY(-2px) scale(1.02);
+  }
+  [data-rail-state] .rail-icon[data-active="true"] .rail-tile {
+    box-shadow: none !important;
+  }
   /* Faixa do cabeçalho: só fade, junto com a linha de baixo */
   .rail-band {
     @apply animate-rail-fade-in;
@@ -247,8 +274,12 @@
       visibility: visible;
     }
     /* Hover sem crescer nem subir: só fundo e sombra */
-    [data-rail-state] .rail-icon .rail-tile {
+    [data-rail-state] .rail-icon .rail-tile,
+    .nav-indicator-surface {
       transform: none !important;
+    }
+    [data-rail-state="opening"] .nav-indicator-surface {
+      animation-delay: 0ms;
     }
   }
 

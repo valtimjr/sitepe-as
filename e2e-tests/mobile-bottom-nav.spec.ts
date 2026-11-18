@@ -27,6 +27,46 @@ test.describe('Mobile: barra de navegação inferior', () => {
     await expect(page).toHaveURL(/\/usina_vale\/?$/);
   });
 
+  test('o destaque desliza até a aba tocada e acompanha o "Mais"', async ({ page }) => {
+    await page.goto('/usina_vale', { timeout: 15000 });
+    const indicator = page.getByTestId('bottom-nav-indicator');
+    const alignedWith = (testId: string) => async () => {
+      const [a, b] = await Promise.all([indicator.boundingBox(), page.getByTestId(testId).boundingBox()]);
+      return a && b ? Math.round(Math.abs(a.x - b.x)) : -1;
+    };
+
+    await expect(page.getByTestId('bottom-nav')).toBeVisible({ timeout: 15000 });
+    await page.getByTestId('bottom-nav-list').click();
+    await expect(page).toHaveURL(/\/usina_vale\/parts-list$/);
+    await expect.poll(alignedWith('bottom-nav-list')).toBe(0);
+
+    await page.getByTestId('bottom-nav-more').click();
+    const drawer = page.getByTestId('mobile-more-drawer');
+    await expect(drawer).toBeVisible();
+    await expect.poll(alignedWith('bottom-nav-more')).toBe(0);
+
+    await page.keyboard.press('Escape');
+    await expect(drawer).toBeHidden();
+    await expect.poll(alignedWith('bottom-nav-list')).toBe(0);
+  });
+
+  test('com "reduzir movimento" o destaque não desliza', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.goto('/usina_vale', { timeout: 15000 });
+    const indicator = page.getByTestId('bottom-nav-indicator');
+    await expect(page.getByTestId('bottom-nav')).toBeVisible({ timeout: 15000 });
+    await page.getByTestId('bottom-nav-orders').click();
+    const transformAnimations = () =>
+      indicator.evaluate(el =>
+        el
+          .getAnimations({ subtree: true })
+          .filter(a => (a.effect as KeyframeEffect | null)?.getKeyframes().some(k => 'transform' in k)).length,
+      );
+    expect(await transformAnimations()).toBe(0);
+    await expect(page).toHaveURL(/\/usina_vale\/service-orders$/);
+    expect(await transformAnimations()).toBe(0);
+  });
+
   test('Pesquisar da barra inferior abre a busca em tela cheia', async ({ page }) => {
     await page.goto('/usina_vale', { timeout: 15000 });
 
