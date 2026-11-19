@@ -2,20 +2,24 @@ import React, { useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { isHttpsUrl, type ListCover } from '@/types/listCover';
+import { isHttpsUrl } from '@/types/listCover';
 import { checkImageLoads } from '@/services/coverService';
+import type { ImageTabVariant, PickedImage } from './types';
 
 interface LinkTabProps {
-  onSelect: (cover: ListCover) => void;
+  variant?: ImageTabVariant;
+  onPick: (image: PickedImage) => void;
 }
 
-const LinkTab: React.FC<LinkTabProps> = ({ onSelect }) => {
+const LinkTab: React.FC<LinkTabProps> = ({ variant = 'cover', onPick }) => {
   const [url, setUrl] = useState('');
   const [checking, setChecking] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
+    // O seletor fica num portal, mas o evento React sobe até o formulário do diálogo (ex.: "Criar Lista")
+    e.stopPropagation();
     const value = url.trim();
     setError(null);
     if (!isHttpsUrl(value)) {
@@ -29,11 +33,11 @@ const LinkTab: React.FC<LinkTabProps> = ({ onSelect }) => {
       setError('Não foi possível carregar a imagem desse link.');
       return;
     }
-    onSelect({ kind: 'image', source: 'link', value });
+    onPick({ origin: 'link', value });
   };
 
   return (
-    <form onSubmit={submit} className="space-y-2" data-testid="cover-link">
+    <form onSubmit={submit} className="space-y-2" data-testid={variant === 'icon' ? 'icon-image-link' : 'cover-link'}>
       <Input
         value={url}
         onChange={(e) => setUrl(e.target.value)}
@@ -48,7 +52,7 @@ const LinkTab: React.FC<LinkTabProps> = ({ onSelect }) => {
         Usar imagem
       </Button>
       {error && (
-        <p className="text-sm text-destructive" role="alert" data-testid="cover-link-error">
+        <p className="text-sm text-destructive" role="alert" data-testid={variant === 'icon' ? 'icon-image-link-error' : 'cover-link-error'}>
           {error}
         </p>
       )}

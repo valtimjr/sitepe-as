@@ -244,7 +244,7 @@ const CustomListManager: React.FC<CustomListManagerProps> = ({ editListId, onEdi
               </div>
               <div className="space-y-2">
                 <Label>Ícone</Label>
-                <ListIconEditor name={formTitle} icon={formIcon} onChange={setFormIcon} />
+                <ListIconEditor name={formTitle} icon={formIcon} onChange={setFormIcon} uploadMode="remote" allowLocal={false} />
                 <p className="text-xs text-muted-foreground">Também usado no menu e pelos subtítulos sem ícone próprio.</p>
               </div>
               <div className="space-y-2" data-testid="list-form-cover">

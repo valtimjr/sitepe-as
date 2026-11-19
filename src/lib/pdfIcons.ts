@@ -4,7 +4,8 @@ import { cssGradientToSvgStops, isGradient } from '@/lib/gradient';
 import { loadIconRegistry } from '@/lib/listIconLoader';
 import { getAutoListIcon } from '@/components/list-icon/ListIcon';
 import type { AnyIconComponent } from '@/lib/listIconRegistry';
-import type { ListIcon } from '@/types/listIcon';
+import { isLocalImageIcon, type ListIcon } from '@/types/listIcon';
+import { getLocalCoverBlob } from '@/services/coverService';
 
 /** Cinza claro equivalente ao `bg-muted/80` do app. */
 const MUTED_BG = '#EEF1F5';
@@ -82,6 +83,42 @@ const drawSvg = async (ctx: CanvasRenderingContext2D, markup: string, px: number
   }
 };
 
+/** Desenha a imagem do ícone recortada no quadrado arredondado (Preencher/Caber e posição). */
+const drawImageIcon = async (ctx: CanvasRenderingContext2D, icon: ListIcon, px: number): Promise<boolean> => {
+  try {
+    let blob: Blob | undefined;
+    if (isLocalImageIcon(icon)) blob = await getLocalCoverBlob(icon.value);
+    else {
+      const res = await fetch(icon.value, { mode: 'cors', referrerPolicy: 'no-referrer' });
+      if (res.ok) blob = await res.blob();
+    }
+    if (!blob) return false;
+    const url = URL.createObjectURL(blob);
+    try {
+      const img = await loadImage(url);
+      const iw = img.naturalWidth || img.width;
+      const ih = img.naturalHeight || img.height;
+      if (!iw || !ih) return false;
+      const contain = icon.fit === 'contain';
+      const scale = contain ? Math.min(px / iw, px / ih) : Math.max(px / iw, px / ih);
+      const w = iw * scale;
+      const h = ih * scale;
+      const x = (px - w) * ((icon.posX ?? 50) / 100);
+      const y = (px - h) * ((icon.posY ?? 50) / 100);
+      ctx.save();
+      roundedRectPath(ctx, px, px * 0.18);
+      ctx.clip();
+      ctx.drawImage(img, x, y, w, h);
+      ctx.restore();
+      return true;
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  } catch {
+    return false;
+  }
+};
+
 const renderIcon = async (icon: ListIcon | null, name: string, px: number): Promise<string | null> => {
   try {
     const canvas = document.createElement('canvas');
@@ -97,6 +134,12 @@ const renderIcon = async (icon: ListIcon | null, name: string, px: number): Prom
     ctx.restore();
 
     const glyphSize = Math.round(px * 0.6);
+
+    if (icon?.source === 'image') {
+      if (await drawImageIcon(ctx, icon, px)) return canvas.toDataURL('image/png');
+      // Falhou (CORS, link quebrado ou arquivo apagado): usa o automático
+      icon = null;
+    }
 
     if (icon?.source === 'emoji') {
       ctx.font = `${glyphSize}px ${EMOJI_FONT}`;

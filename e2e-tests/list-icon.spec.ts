@@ -39,7 +39,7 @@ test.describe('Minha Lista: ícone personalizado', () => {
     await expect(dialog).toBeHidden();
 
     const cardIcon = page
-      .getByRole('region', { name: 'Navegação de Listas de Peças' })
+      .getByTestId('list-column')
       .locator('[data-testid="list-icon"][data-icon-source="lucide"][data-icon-value="Truck"]')
       .first();
     await expect(cardIcon).toBeVisible({ timeout: 15000 });

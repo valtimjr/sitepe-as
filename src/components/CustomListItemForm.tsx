@@ -563,6 +563,8 @@ const CustomListItemForm: React.FC<CustomListItemFormProps> = ({ list, editingIt
             fallbackIcon={list.icon ?? null}
             fallbackName={list.title}
             autoLabel="Usar ícone da lista"
+            uploadMode="remote"
+            allowLocal={false}
           />
           <p className="text-xs text-muted-foreground">Sem ícone próprio, usa o da lista.</p>
         </div>

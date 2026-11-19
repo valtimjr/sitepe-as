@@ -3,23 +3,25 @@ import { ImageUp, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Progress } from '@/components/ui/progress';
 import { cn } from '@/lib/utils';
-import type { ListCover } from '@/types/listCover';
 import {
   ACCEPTED_COVER_TYPES,
   MAX_COVER_FILE_BYTES,
   compressImage,
   saveLocalCoverImage,
-  uploadCoverToB2,
+  uploadImageToB2,
 } from '@/services/coverService';
+import type { ImageTabVariant, PickedImage } from './types';
 
 export type CoverUploadMode = 'local' | 'remote';
 
 interface UploadTabProps {
+  variant?: ImageTabVariant;
   mode: CoverUploadMode;
-  onSelect: (cover: ListCover) => void;
+  onPick: (image: PickedImage) => void;
 }
 
-const UploadTab: React.FC<UploadTabProps> = ({ mode, onSelect }) => {
+const UploadTab: React.FC<UploadTabProps> = ({ variant = 'cover', mode, onPick }) => {
+  const isIcon = variant === 'icon';
   const inputRef = useRef<HTMLInputElement>(null);
   const [dragOver, setDragOver] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -39,14 +41,14 @@ const UploadTab: React.FC<UploadTabProps> = ({ mode, onSelect }) => {
     }
     setBusy(true);
     try {
-      const blob = await compressImage(file);
+      const blob = isIcon ? await compressImage(file, 512, 0.85, 512) : await compressImage(file);
       if (mode === 'remote') {
         setProgress(0);
-        const url = await uploadCoverToB2(blob, setProgress);
-        onSelect({ kind: 'image', source: 'upload-b2', value: url });
+        const url = await uploadImageToB2(blob, isIcon ? 'icones' : 'capas', setProgress);
+        onPick({ origin: 'upload-b2', value: url });
       } else {
         const value = await saveLocalCoverImage(blob);
-        onSelect({ kind: 'image', source: 'upload-local', value });
+        onPick({ origin: 'upload-local', value });
       }
     } catch (e) {
       setError((e as Error).message || 'Não foi possível usar a imagem.');
@@ -58,7 +60,7 @@ const UploadTab: React.FC<UploadTabProps> = ({ mode, onSelect }) => {
   };
 
   return (
-    <div className="space-y-3" data-testid="cover-upload">
+    <div className="space-y-3" data-testid={isIcon ? 'icon-image-upload' : 'cover-upload'}>
       <div
         onDragOver={(e) => {
           e.preventDefault();
@@ -93,7 +95,7 @@ const UploadTab: React.FC<UploadTabProps> = ({ mode, onSelect }) => {
           accept={ACCEPTED_COVER_TYPES.join(',')}
           className="hidden"
           onChange={(e) => handleFile(e.target.files?.[0])}
-          data-testid="cover-upload-input"
+          data-testid={isIcon ? 'icon-image-upload-input' : 'cover-upload-input'}
         />
       </div>
 

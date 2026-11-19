@@ -10,7 +10,7 @@ import {
   setListCloudId,
 } from '@/services/localListStorage';
 import { v4 as uuidv4 } from 'uuid';
-import { sanitizeListIcon } from '@/types/listIcon';
+import { isLocalImageIcon, sanitizeListIcon, syncableIcon } from '@/types/listIcon';
 import { sanitizeListCover, syncableCover } from '@/types/listCover';
 
 const OFFLINE_MESSAGE = 'Sem conexão com a internet. Tente novamente quando estiver online.';
@@ -49,7 +49,7 @@ export const saveListToCloud = async (userId: string, company: CompanyType, list
       name: list.name,
       local_list_id: list.id,
       items: toCloudItems(list),
-      icon: list.icon ?? null,
+      icon: syncableIcon(list.icon),
       cover: syncableCover(list.cover),
     })
     .select()
@@ -62,7 +62,7 @@ export const updateCloudList = async (cloudId: string, list: LocalList): Promise
   await ensureOnline();
   const { data, error } = await supabase
     .from('saved_part_lists')
-    .update({ name: list.name, local_list_id: list.id, items: toCloudItems(list), icon: list.icon ?? null, cover: syncableCover(list.cover) })
+    .update({ name: list.name, local_list_id: list.id, items: toCloudItems(list), icon: syncableIcon(list.icon), cover: syncableCover(list.cover) })
     .eq('id', cloudId)
     .select()
     .maybeSingle();
@@ -164,8 +164,9 @@ export const loadCloudListToLocal = async (
   target.name = cloudList.name;
   target.cloudId = cloudList.id;
   const icon = sanitizeListIcon(cloudList.icon);
+  // Ícones com imagem do aparelho não vão para a nuvem: mantém o local se a nuvem não tiver ícone
   if (icon) target.icon = icon;
-  else delete target.icon;
+  else if (!isLocalImageIcon(target.icon)) delete target.icon;
   // Capas enviadas do aparelho não vão para a nuvem: mantém a local se a nuvem não tiver capa
   const cover = sanitizeListCover(cloudList.cover);
   if (cover) target.cover = cover;

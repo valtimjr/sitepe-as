@@ -53,7 +53,7 @@ test.describe('Capa da Minha Lista no computador', () => {
     await dialog.getByLabel('Nome da Lista').fill('Sem capa E2E');
     await dialog.getByRole('button', { name: 'Criar Lista' }).click();
     await expect(dialog).toBeHidden();
-    await expect(page.getByRole('heading', { name: 'Lista: Sem capa E2E' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Sem capa E2E' })).toBeVisible();
     await expect(page.getByTestId('list-cover')).toHaveCount(0);
   });
 

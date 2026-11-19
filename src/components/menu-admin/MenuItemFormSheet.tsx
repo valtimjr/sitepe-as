@@ -240,7 +240,7 @@ const MenuItemFormSheet: React.FC<MenuItemFormSheetProps> = ({
             ) : (
               <div className="space-y-2">
                 <Label>Ícone</Label>
-                <ListIconEditor name={title} icon={icon} onChange={setIcon} />
+                <ListIconEditor name={title} icon={icon} onChange={setIcon} uploadMode="remote" allowLocal={false} />
               </div>
             )}
 

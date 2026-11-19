@@ -9,6 +9,8 @@ const corsHeaders = {
 
 const DEFAULTS_PREFIX = "capas_padrão/";
 const UPLOAD_PREFIX = "capas/";
+const ICON_DEFAULTS_PREFIX = "icones_padrão/";
+const ICON_UPLOAD_PREFIX = "icones/";
 const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
 const DEFAULTS_TTL_MS = 10 * 60 * 1000;
 const IMAGE_EXT = /\.(jpe?g|png|webp|gif|avif)$/i;
@@ -32,7 +34,7 @@ interface B2Auth {
 }
 
 let b2AuthCache: B2Auth | null = null;
-let defaultsCache: { at: number; body: unknown } | null = null;
+const defaultsCache = new Map<string, { at: number; body: unknown }>();
 
 const b2Authorize = async (): Promise<B2Auth> => {
   if (b2AuthCache && b2AuthCache.expiresAt > Date.now()) return b2AuthCache;
@@ -108,15 +110,17 @@ const prettyName = (raw: string) => {
   return base.charAt(0).toUpperCase() + base.slice(1);
 };
 
-const handleDefaults = async () => {
-  if (defaultsCache && Date.now() - defaultsCache.at < DEFAULTS_TTL_MS) {
-    return json(defaultsCache.body, 200, { "Cache-Control": "public, max-age=600" });
+const handleDefaults = async (kind: "cover" | "icon") => {
+  const cached = defaultsCache.get(kind);
+  if (cached && Date.now() - cached.at < DEFAULTS_TTL_MS) {
+    return json(cached.body, 200, { "Cache-Control": "public, max-age=600" });
   }
+  const basePrefix = kind === "icon" ? ICON_DEFAULTS_PREFIX : DEFAULTS_PREFIX;
   const auth = await b2Authorize();
-  let prefix = DEFAULTS_PREFIX.normalize("NFC");
+  let prefix = basePrefix.normalize("NFC");
   let files = await listFiles(auth, prefix);
   if (files.length === 0) {
-    prefix = DEFAULTS_PREFIX.normalize("NFD");
+    prefix = basePrefix.normalize("NFD");
     files = await listFiles(auth, prefix);
   }
 
@@ -136,13 +140,15 @@ const handleDefaults = async () => {
       .sort(([a], [b]) => a.localeCompare(b, "pt-BR"))
       .map(([name, images]) => ({ name, images })),
   };
-  defaultsCache = { at: Date.now(), body };
-  console.log("[list-covers] defaults carregados", { categories: body.categories.length, files: files.length });
+  defaultsCache.set(kind, { at: Date.now(), body });
+  console.log("[list-covers] defaults carregados", { kind, categories: body.categories.length, files: files.length });
   return json(body, 200, { "Cache-Control": "public, max-age=600" });
 };
 
 const handleFileProxy = async (path: string | null) => {
-  if (!path || path.includes("..") || !(path.startsWith(UPLOAD_PREFIX) || path.normalize("NFC").startsWith(DEFAULTS_PREFIX.normalize("NFC")))) {
+  const nfc = path?.normalize("NFC") ?? "";
+  const allowed = [UPLOAD_PREFIX, ICON_UPLOAD_PREFIX, DEFAULTS_PREFIX, ICON_DEFAULTS_PREFIX].some((p) => nfc.startsWith(p.normalize("NFC")));
+  if (!path || path.includes("..") || !allowed) {
     return json({ error: "Caminho inválido" }, 400);
   }
   const auth = await b2Authorize();
@@ -162,11 +168,11 @@ const handleFileProxy = async (path: string | null) => {
 
 // ---------- Pexels ----------
 
-const handlePexels = async (q: string, page: number) => {
+const handlePexels = async (q: string, page: number, orientation: "landscape" | "square") => {
   const key = Deno.env.get("PEXELS_API_KEY");
   if (!key) return json({ error: "Pexels não configurado" }, 503);
   const query = q.trim().slice(0, 100) || "oficina mecânica";
-  const url = `https://api.pexels.com/v1/search?query=${encodeURIComponent(query)}&page=${page}&per_page=24&orientation=landscape&locale=pt-BR`;
+  const url = `https://api.pexels.com/v1/search?query=${encodeURIComponent(query)}&page=${page}&per_page=24&orientation=${orientation}&locale=pt-BR`;
   const res = await fetch(url, { headers: { Authorization: key } });
   if (!res.ok) {
     console.error("[list-covers] pexels falhou", { status: res.status });
@@ -178,7 +184,7 @@ const handlePexels = async (q: string, page: number) => {
     alt: p.alt || "",
     photographer: p.photographer,
     photographer_url: p.photographer_url,
-    src: { landscape: p.src?.landscape, medium: p.src?.medium, large2x: p.src?.large2x },
+    src: { landscape: p.src?.landscape, medium: p.src?.medium, large2x: p.src?.large2x, large: p.src?.large },
   }));
   return json({ photos, page, hasMore: !!data.next_page }, 200, { "Cache-Control": "public, max-age=3600" });
 };
@@ -190,7 +196,7 @@ const sha1Hex = async (bytes: Uint8Array) => {
   return Array.from(new Uint8Array(digest)).map((b) => b.toString(16).padStart(2, "0")).join("");
 };
 
-const handleUpload = async (req: Request) => {
+const handleUpload = async (req: Request, folder: "capas" | "icones") => {
   const authHeader = req.headers.get("Authorization");
   if (!authHeader?.startsWith("Bearer ")) return json({ error: "Não autenticado" }, 401);
   const token = authHeader.slice(7);
@@ -203,7 +209,7 @@ const handleUpload = async (req: Request) => {
   const { data: profile } = await admin.from("profiles").select("role").eq("id", userData.user.id).maybeSingle();
   if (!profile || !["admin", "moderator"].includes(profile.role)) {
     console.warn("[list-covers] upload negado", { user: userData.user.id });
-    return json({ error: "Apenas administradores podem enviar capas" }, 403);
+    return json({ error: "Apenas administradores podem enviar imagens" }, 403);
   }
 
   const form = await req.formData();
@@ -214,7 +220,7 @@ const handleUpload = async (req: Request) => {
 
   const bytes = new Uint8Array(await file.arrayBuffer());
   const ext = file.type === "image/webp" ? "webp" : file.type === "image/png" ? "png" : file.type === "image/jpeg" ? "jpg" : file.type.split("/")[1];
-  const fileName = `${UPLOAD_PREFIX}${crypto.randomUUID()}.${ext}`;
+  const fileName = `${folder === "icones" ? ICON_UPLOAD_PREFIX : UPLOAD_PREFIX}${crypto.randomUUID()}.${ext}`;
 
   const auth = await b2Authorize();
   const upRes = await fetch(`${auth.apiUrl}/b2api/v2/b2_get_upload_url`, {
@@ -253,13 +259,18 @@ serve(async (req) => {
   const action = url.searchParams.get("action");
 
   try {
-    if (req.method === "GET" && action === "defaults") return await handleDefaults();
+    if (req.method === "GET" && action === "defaults") {
+      return await handleDefaults(url.searchParams.get("kind") === "icon" ? "icon" : "cover");
+    }
     if (req.method === "GET" && action === "pexels") {
       const page = Math.min(50, Math.max(1, Number(url.searchParams.get("page")) || 1));
-      return await handlePexels(url.searchParams.get("q") || "", page);
+      const orientation = url.searchParams.get("orientation") === "square" ? "square" : "landscape";
+      return await handlePexels(url.searchParams.get("q") || "", page, orientation);
     }
     if (req.method === "GET" && action === "file") return await handleFileProxy(url.searchParams.get("path"));
-    if (req.method === "POST" && action === "upload") return await handleUpload(req);
+    if (req.method === "POST" && action === "upload") {
+      return await handleUpload(req, url.searchParams.get("folder") === "icones" ? "icones" : "capas");
+    }
     return json({ error: "Ação inválida" }, 400);
   } catch (error) {
     console.error("[list-covers] erro", { action, message: (error as Error).message });

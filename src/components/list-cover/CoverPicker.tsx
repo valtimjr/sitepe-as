@@ -12,6 +12,7 @@ import GalleryTab from './tabs/GalleryTab';
 import UploadTab, { type CoverUploadMode } from './tabs/UploadTab';
 import LinkTab from './tabs/LinkTab';
 import PexelsTab from './tabs/PexelsTab';
+import type { PickedImage } from './tabs/types';
 
 interface CoverPickerProps {
   open: boolean;
@@ -38,6 +39,9 @@ const CoverPicker: React.FC<CoverPickerProps> = ({ open, onOpenChange, cover, on
     onChange(next);
     onOpenChange(false);
   };
+
+  const pickImage = (img: PickedImage) =>
+    select({ kind: 'image', source: img.origin, value: img.value, ...(img.credit ? { credit: img.credit } : {}) });
 
   const handleOpenChange = (next: boolean) => {
     if (!next && nestedOpen) return;
@@ -82,16 +86,16 @@ const CoverPicker: React.FC<CoverPickerProps> = ({ open, onOpenChange, cover, on
           {/* No desktop, cabe no espaço livre da tela (o popover não passa da borda) */}
           <div className="max-h-[55vh] overflow-y-auto overscroll-contain pr-0.5 lg:max-h-[min(420px,calc(var(--radix-popover-content-available-height)_-_80px))]">
             <TabsContent value="gallery" className="mt-0">
-              <GalleryTab current={cover} onSelect={select} onNestedDialogChange={setNestedOpen} />
+              <GalleryTab current={cover} onSelect={select} onPick={pickImage} onNestedDialogChange={setNestedOpen} />
             </TabsContent>
             <TabsContent value="upload" className="mt-0">
-              <UploadTab mode={uploadMode} onSelect={select} />
+              <UploadTab mode={uploadMode} onPick={pickImage} />
             </TabsContent>
             <TabsContent value="link" className="mt-0">
-              <LinkTab onSelect={select} />
+              <LinkTab onPick={pickImage} />
             </TabsContent>
             <TabsContent value="pexels" className="mt-0">
-              <PexelsTab onSelect={select} />
+              <PexelsTab onPick={pickImage} />
             </TabsContent>
           </div>
         </Tabs>

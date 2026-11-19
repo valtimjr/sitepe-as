@@ -1,7 +1,7 @@
 import Papa from 'papaparse';
 import { CompanyType } from '@/types/company';
 import type { SimplePartItem, Part, Af } from '@/services/partListService';
-import type { ListIcon } from '@/types/listIcon';
+import { syncableIcon, type ListIcon } from '@/types/listIcon';
 import { syncableCover, type ListCover } from '@/types/listCover';
 import { normalizeSearch, stripAccents } from './textNormalize';
 
@@ -352,7 +352,7 @@ export const buildListJson = (
   company,
   name,
   exportedAt: new Date().toISOString(),
-  ...(icon ? { icon } : {}),
+  ...(syncableIcon(icon) ? { icon: syncableIcon(icon)! } : {}),
   ...(syncableCover(cover) ? { cover: syncableCover(cover)! } : {}),
   items: items.map(item => ({
     codigo_peca: item.codigo_peca || '',

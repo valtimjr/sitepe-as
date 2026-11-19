@@ -3,14 +3,18 @@ import { Loader2, Search } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
-import type { ListCover } from '@/types/listCover';
+import { cn } from '@/lib/utils';
 import { searchPexels, type PexelsPhoto } from '@/services/coverService';
+import { thumbAspect, type ImageTabVariant, type PickedImage } from './types';
 
 interface PexelsTabProps {
-  onSelect: (cover: ListCover) => void;
+  variant?: ImageTabVariant;
+  onPick: (image: PickedImage) => void;
 }
 
-const PexelsTab: React.FC<PexelsTabProps> = ({ onSelect }) => {
+const PexelsTab: React.FC<PexelsTabProps> = ({ variant = 'cover', onPick }) => {
+  const isIcon = variant === 'icon';
+  const aspect = thumbAspect(variant);
   const [query, setQuery] = useState('');
   const [debounced, setDebounced] = useState('');
   const [photos, setPhotos] = useState<PexelsPhoto[]>([]);
@@ -30,7 +34,7 @@ const PexelsTab: React.FC<PexelsTabProps> = ({ onSelect }) => {
     setLoading(true);
     setError(null);
     try {
-      const res = await searchPexels(q, p);
+      const res = await searchPexels(q, p, isIcon ? 'square' : 'landscape');
       if (id !== requestRef.current) return;
       setPhotos((prev) => (p === 1 ? res.photos : [...prev, ...res.photos]));
       setHasMore(res.hasMore);
@@ -52,15 +56,14 @@ const PexelsTab: React.FC<PexelsTabProps> = ({ onSelect }) => {
   }, [debounced]);
 
   const pick = (p: PexelsPhoto) =>
-    onSelect({
-      kind: 'image',
-      source: 'pexels',
-      value: p.src.large2x || p.src.landscape,
+    onPick({
+      origin: 'pexels',
+      value: isIcon ? p.src.medium : p.src.large2x || p.src.landscape,
       credit: { name: p.photographer, url: p.photographer_url },
     });
 
   return (
-    <div className="space-y-3" data-testid="cover-pexels">
+    <div className="space-y-3" data-testid={isIcon ? 'icon-image-pexels' : 'cover-pexels'}>
       <div className="relative">
         <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
         <Input
@@ -73,11 +76,11 @@ const PexelsTab: React.FC<PexelsTabProps> = ({ onSelect }) => {
       </div>
 
       {error ? (
-        <p className="py-6 text-center text-sm text-muted-foreground" data-testid="cover-pexels-error">{error}</p>
+        <p className="py-6 text-center text-sm text-muted-foreground" data-testid={isIcon ? 'icon-image-pexels-error' : 'cover-pexels-error'}>{error}</p>
       ) : loading && photos.length === 0 ? (
         <div className="grid grid-cols-3 gap-1.5 sm:grid-cols-4">
           {Array.from({ length: 8 }).map((_, i) => (
-            <Skeleton key={i} className="aspect-video w-full rounded-none" />
+            <Skeleton key={i} className={cn(aspect, 'w-full rounded-none')} />
           ))}
         </div>
       ) : photos.length === 0 ? (
@@ -90,8 +93,11 @@ const PexelsTab: React.FC<PexelsTabProps> = ({ onSelect }) => {
               type="button"
               onClick={() => pick(p)}
               title={p.alt || `Foto de ${p.photographer}`}
-              className="group relative aspect-video w-full overflow-hidden rounded-none border border-border bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              data-testid="cover-pexels-result"
+              className={cn(
+                'group relative w-full overflow-hidden rounded-none border border-border bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                aspect,
+              )}
+              data-testid={isIcon ? 'icon-image-pexels-result' : 'cover-pexels-result'}
             >
               <img src={p.src.medium} alt={p.alt} loading="lazy" referrerPolicy="no-referrer" className="h-full w-full object-cover" />
               <span className="absolute inset-x-0 bottom-0 truncate bg-black/55 px-1 py-0.5 text-left text-[10px] text-white">

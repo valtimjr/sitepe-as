@@ -2,7 +2,7 @@ import { test, expect, type Page } from '@playwright/test';
 
 const openCardMenu = async (page: Page) => {
   await page
-    .getByRole('region', { name: 'Navegação de Listas de Peças' })
+    .getByTestId('list-column')
     .getByRole('button', { name: 'Opções da lista' })
     .first()
     .click({ timeout: 15000 });

@@ -11,7 +11,7 @@ import {
   parseSpreadsheetFile, rowsFromListJson, tableFromMatrix, validateImportRows,
 } from '@/lib/listFileIO';
 import { showError, showSuccess } from '@/utils/toast';
-import { sanitizeListIcon } from '@/types/listIcon';
+import { syncableIcon } from '@/types/listIcon';
 import { syncableCover } from '@/types/listCover';
 import ImportStepper from './ImportStepper';
 import FileDropStep from './FileDropStep';
@@ -185,7 +185,7 @@ const ImportWizardDialog: React.FC<ImportWizardDialogProps> = ({ open, onOpenCha
       let listId = activeList.id;
       let listName = activeList.name;
       if (target === 'new') {
-        const created = await createList(company, newListName, sanitizeListIcon(appJson?.icon));
+        const created = await createList(company, newListName, syncableIcon(appJson?.icon));
         const importedCover = syncableCover(appJson?.cover);
         if (importedCover) await setListCover(company, created.id, importedCover);
         listId = created.id;

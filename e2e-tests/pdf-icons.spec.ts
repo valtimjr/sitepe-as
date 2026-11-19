@@ -65,7 +65,7 @@ test.describe('PDF com ícones e logo', () => {
     await expect(page.getByText('PDF-001').first()).toBeVisible({ timeout: 15000 });
 
     // O PDF fica na janela Compartilhar
-    await page.getByTestId('parts-list-share-button').click();
+    await page.getByRole('button', { name: 'Compartilhar' }).click();
     const downloadPromise = page.waitForEvent('download');
     await page.getByTestId('parts-list-share-sheet').getByRole('button', { name: 'Exportar PDF', exact: true }).click();
     const download = await downloadPromise;

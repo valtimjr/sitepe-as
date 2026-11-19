@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Archive, Calendar, Droplet, Package, ShoppingCart, Truck, Wrench, Zap, type LucideIcon,
 } from 'lucide-react';
@@ -7,6 +7,7 @@ import { isGradient } from '@/lib/gradient';
 import { useIconRegistry } from '@/lib/listIconLoader';
 import type { ListIcon as ListIconData } from '@/types/listIcon';
 import GradientSvgIcon from './GradientSvgIcon';
+import { useImageSrc } from '@/components/list-cover/useCoverSrc';
 
 export interface AutoListIcon {
   Icon: LucideIcon;
@@ -38,10 +39,10 @@ export const SUGGESTED_LUCIDE = ['Truck', 'Wrench', 'Zap', 'Droplet', 'Package',
 export const SUGGESTED_HERO = ['TruckIcon', 'WrenchIcon', 'BoltIcon', 'BeakerIcon', 'CubeIcon', 'ArchiveBoxIcon', 'ShoppingCartIcon', 'CalendarIcon'];
 
 const SIZES = {
-  xs: { box: 'p-0.5', icon: 'h-3.5 w-3.5', emoji: 'text-sm leading-[14px] h-3.5 w-3.5' },
-  sm: { box: 'p-1', icon: 'h-4 w-4', emoji: 'text-base leading-4 h-4 w-4' },
-  md: { box: 'p-1.5', icon: 'h-5 w-5', emoji: 'text-lg leading-5 h-5 w-5' },
-  lg: { box: 'h-16 w-16', icon: 'h-8 w-8', emoji: 'text-4xl leading-none' },
+  xs: { box: 'p-0.5', icon: 'h-3.5 w-3.5', emoji: 'text-sm leading-[14px] h-3.5 w-3.5', image: 'h-[18px] w-[18px]' },
+  sm: { box: 'p-1', icon: 'h-4 w-4', emoji: 'text-base leading-4 h-4 w-4', image: 'h-6 w-6' },
+  md: { box: 'p-1.5', icon: 'h-5 w-5', emoji: 'text-lg leading-5 h-5 w-5', image: 'h-8 w-8' },
+  lg: { box: 'h-16 w-16', icon: 'h-8 w-8', emoji: 'text-4xl leading-none', image: 'h-16 w-16' },
 } as const;
 
 export type ListIconSize = keyof typeof SIZES;
@@ -58,9 +59,14 @@ interface ListIconProps {
 /** Ícone de uma lista (personalizado ou automático) com fundo e cor. */
 export const ListIcon: React.FC<ListIconProps> = ({ name, icon, size = 'sm', className, elevated }) => {
   const s = SIZES[size];
-  const needsRegistry = !!icon && icon.source !== 'emoji';
+  const isImage = icon?.source === 'image';
+  const needsRegistry = !!icon && icon.source !== 'emoji' && !isImage;
   const registry = useIconRegistry(needsRegistry);
   const auto = getAutoListIcon(name);
+  const image = useImageSrc(isImage ? icon?.value : undefined, isImage && icon?.origin === 'upload-local');
+  const [failedSrc, setFailedSrc] = useState<string | null>(null);
+  useEffect(() => setFailedSrc(null), [image.src]);
+  const showImage = isImage && !image.missing && !(image.src && failedSrc === image.src);
 
   const background = icon?.background;
   const boxStyle: React.CSSProperties | undefined = background ? { background } : undefined;
@@ -69,7 +75,24 @@ export const ListIcon: React.FC<ListIconProps> = ({ name, icon, size = 'sm', cla
   let renderedSource = 'auto';
   let renderedValue = auto.name;
 
-  if (icon?.source === 'emoji') {
+  if (showImage && icon) {
+    renderedSource = 'image';
+    renderedValue = icon.value;
+    const contain = icon.fit === 'contain';
+    content = image.src ? (
+      <img
+        src={image.src}
+        alt=""
+        aria-hidden="true"
+        draggable={false}
+        referrerPolicy="no-referrer"
+        onError={() => setFailedSrc(image.src!)}
+        className={cn('h-full w-full select-none', contain ? 'object-contain' : 'object-cover')}
+        style={{ objectPosition: `${icon.posX ?? 50}% ${icon.posY ?? 50}%` }}
+        data-testid="list-icon-image"
+      />
+    ) : null;
+  } else if (icon?.source === 'emoji') {
     renderedSource = 'emoji';
     renderedValue = icon.value;
     content = (
@@ -121,7 +144,7 @@ export const ListIcon: React.FC<ListIconProps> = ({ name, icon, size = 'sm', cla
       data-icon-value={renderedValue}
       className={cn(
         'shrink-0 flex items-center justify-center overflow-hidden',
-        s.box,
+        renderedSource === 'image' ? s.image : s.box,
         !background && 'bg-muted/80',
         elevated && 'drop-shadow-[0_2px_6px_rgba(0,0,0,0.35)]',
         className

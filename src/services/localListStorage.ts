@@ -2,7 +2,7 @@ import { v4 as uuidv4 } from 'uuid';
 import { SimplePartItem, localDb } from './localDbService';
 import { CompanyType } from '@/types/company';
 import { itemKey } from '@/lib/listFileIO';
-import { ListIcon } from '@/types/listIcon';
+import { ListIcon, isLocalImageIcon } from '@/types/listIcon';
 import { ListCover, LOCAL_COVER_PREFIX } from '@/types/listCover';
 
 export interface LocalList {
@@ -170,11 +170,39 @@ export const renameList = async (
   const data = await getListsData(company);
   const list = data.lists.find(l => l.id === id);
   if (list) {
+    const previous = list.icon;
     list.name = newName.trim() || list.name;
     if (icon === null) delete list.icon;
     else if (icon) list.icon = icon;
     list.updatedAt = new Date().toISOString();
     saveListsData(company, data);
+    if (isLocalImageIcon(previous) && previous!.value !== list.icon?.value) await deleteLocalImage(previous!.value);
+  }
+};
+
+/** Apaga uma imagem local ("local:<id>") do IndexedDB. */
+const deleteLocalImage = async (value: string) => {
+  if (!value.startsWith(LOCAL_COVER_PREFIX)) return;
+  try {
+    await localDb.coverImages.delete(value.slice(LOCAL_COVER_PREFIX.length));
+  } catch (e) {
+    console.error('Erro ao apagar imagem local:', e);
+  }
+};
+
+/** Copia a imagem local de um ícone e devolve o ícone apontando para a cópia. */
+const cloneIcon = async (icon?: ListIcon): Promise<ListIcon | undefined> => {
+  if (!icon) return undefined;
+  if (!isLocalImageIcon(icon)) return { ...icon };
+  try {
+    const original = await localDb.coverImages.get(icon.value.slice(LOCAL_COVER_PREFIX.length));
+    if (!original) return undefined;
+    const id = uuidv4();
+    await localDb.coverImages.put({ id, blob: original.blob, created_at: new Date() });
+    return { ...icon, value: `${LOCAL_COVER_PREFIX}${id}` };
+  } catch (e) {
+    console.error('Erro ao copiar imagem de ícone local:', e);
+    return undefined;
   }
 };
 
@@ -227,12 +255,13 @@ export const duplicateList = async (company: CompanyType, id: string): Promise<v
   const list = data.lists.find(l => l.id === id);
   if (list) {
     const cover = await cloneCover(list.cover);
+    const icon = await cloneIcon(list.icon);
     const duplicated: LocalList = {
       id: uuidv4(),
       name: `${list.name} (Cópia)`,
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
-      ...(list.icon ? { icon: { ...list.icon } } : {}),
+      ...(icon ? { icon } : {}),
       ...(cover ? { cover } : {}),
       items: list.items.map(item => ({
         ...item,
@@ -262,6 +291,7 @@ export const deleteList = async (company: CompanyType, id: string): Promise<void
     }
     saveListsData(company, data);
     await deleteLocalCoverOf(removed.cover);
+    if (isLocalImageIcon(removed.icon)) await deleteLocalImage(removed.icon!.value);
   }
 };
 

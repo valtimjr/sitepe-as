@@ -20,7 +20,7 @@ export interface PexelsPhoto {
   alt: string;
   photographer: string;
   photographer_url: string;
-  src: { landscape: string; medium: string; large2x?: string };
+  src: { landscape: string; medium: string; large2x?: string; large?: string };
 }
 
 const getJson = async <T,>(params: string): Promise<T> => {
@@ -34,25 +34,48 @@ export const fetchDefaultCovers = async (): Promise<DefaultCoverCategory[]> => {
   return data.categories ?? [];
 };
 
-export const searchPexels = async (q: string, page = 1): Promise<{ photos: PexelsPhoto[]; hasMore: boolean }> => {
+/** Ícones padrão (pasta icones_padrão/ do Backblaze). */
+export const fetchDefaultIcons = async (): Promise<DefaultCoverCategory[]> => {
+  const data = await getJson<{ categories?: DefaultCoverCategory[] }>('action=defaults&kind=icon');
+  return data.categories ?? [];
+};
+
+export type PexelsOrientation = 'landscape' | 'square';
+
+export const searchPexels = async (
+  q: string,
+  page = 1,
+  orientation: PexelsOrientation = 'landscape',
+): Promise<{ photos: PexelsPhoto[]; hasMore: boolean }> => {
   const data = await getJson<{ photos?: PexelsPhoto[]; hasMore?: boolean }>(
-    `action=pexels&q=${encodeURIComponent(q)}&page=${page}`,
+    `action=pexels&q=${encodeURIComponent(q)}&page=${page}${orientation === 'square' ? '&orientation=square' : ''}`,
   );
   return { photos: data.photos ?? [], hasMore: !!data.hasMore };
 };
 
+export type B2Folder = 'capas' | 'icones';
+
 /** Envia ao Backblaze (só admin/moderador). Devolve a URL pública. */
-export const uploadCoverToB2 = async (blob: Blob, onProgress?: (pct: number) => void): Promise<string> => {
+export const uploadCoverToB2 = (blob: Blob, onProgress?: (pct: number) => void): Promise<string> =>
+  uploadImageToB2(blob, 'capas', onProgress);
+
+/** Envia uma imagem para a pasta indicada do Backblaze (só admin/moderador). */
+export const uploadImageToB2 = async (
+  blob: Blob,
+  folder: B2Folder,
+  onProgress?: (pct: number) => void,
+): Promise<string> => {
   const { data } = await supabase.auth.getSession();
   const token = data.session?.access_token;
-  if (!token) throw new Error('Faça login para enviar a capa.');
+  if (!token) throw new Error('Faça login para enviar a imagem.');
 
+  const ext = blob.type === 'image/webp' ? 'webp' : blob.type === 'image/png' ? 'png' : 'jpg';
   const form = new FormData();
-  form.append('file', blob, `capa.${blob.type === 'image/webp' ? 'webp' : 'jpg'}`);
+  form.append('file', blob, `${folder === 'icones' ? 'icone' : 'capa'}.${ext}`);
 
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
-    xhr.open('POST', `${FUNCTION_URL}?action=upload`);
+    xhr.open('POST', `${FUNCTION_URL}?action=upload${folder === 'icones' ? '&folder=icones' : ''}`);
     xhr.setRequestHeader('Authorization', `Bearer ${token}`);
     xhr.setRequestHeader('apikey', ANON_KEY);
     xhr.upload.onprogress = (e) => {
@@ -90,8 +113,8 @@ export const getLocalCoverBlob = async (value: string): Promise<Blob | undefined
   return (await localDb.coverImages.get(value.slice(LOCAL_COVER_PREFIX.length)))?.blob;
 };
 
-/** Redimensiona para no máximo 1600px de largura e comprime em WebP. */
-export const compressImage = async (file: Blob, maxWidth = 1600, quality = 0.82): Promise<Blob> => {
+/** Redimensiona (largura máxima e, opcionalmente, altura máxima) e comprime em WebP. */
+export const compressImage = async (file: Blob, maxWidth = 1600, quality = 0.82, maxHeight = Infinity): Promise<Blob> => {
   const url = URL.createObjectURL(file);
   try {
     const img = await new Promise<HTMLImageElement>((resolve, reject) => {
@@ -100,7 +123,7 @@ export const compressImage = async (file: Blob, maxWidth = 1600, quality = 0.82)
       el.onerror = () => reject(new Error('Não foi possível ler a imagem.'));
       el.src = url;
     });
-    const scale = Math.min(1, maxWidth / img.naturalWidth);
+    const scale = Math.min(1, maxWidth / img.naturalWidth, maxHeight / img.naturalHeight);
     const canvas = document.createElement('canvas');
     canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
     canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
@@ -109,7 +132,11 @@ export const compressImage = async (file: Blob, maxWidth = 1600, quality = 0.82)
     ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
     const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/webp', quality));
     if (blob && blob.type === 'image/webp') return blob;
-    // Navegadores sem WebP: cai para JPEG
+    // Navegadores sem WebP: cai para PNG se houver transparência possível, senão JPEG
+    if (file.type === 'image/png') {
+      const png = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'));
+      if (png) return png;
+    }
     const jpeg = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', quality));
     if (!jpeg) throw new Error('Não foi possível comprimir a imagem.');
     return jpeg;
