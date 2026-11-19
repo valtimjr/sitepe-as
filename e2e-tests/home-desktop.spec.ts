@@ -15,7 +15,8 @@ test.describe('Início no computador', () => {
 
     const menu = page.getByTestId('home-menu');
     await expect(menu).toBeVisible({ timeout: 15000 });
-    await expect(menu.getByText('Ordens de Serviço')).toBeVisible();
+    await expect(page.getByTestId('home-os-card')).toBeVisible();
+    await expect(menu.getByText('Ordens de Serviço')).toHaveCount(0);
     await expect(menu.getByText('Catálogo de Peças')).toBeVisible();
     await expect(page.getByTestId('home-continue')).toBeVisible();
 

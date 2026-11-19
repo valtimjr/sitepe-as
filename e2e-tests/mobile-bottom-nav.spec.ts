@@ -83,7 +83,9 @@ test.describe('Mobile: barra de navegação inferior', () => {
 
     const menu = page.getByTestId('home-menu');
     await expect(menu).toBeVisible({ timeout: 15000 });
-    await expect(menu.getByText('Ordens de Serviço')).toBeVisible();
+    // A OS fica só no card do topo, sem atalho duplicado
+    await expect(page.getByTestId('home-os-card')).toBeVisible();
+    await expect(menu.getByText('Ordens de Serviço')).toHaveCount(0);
 
     await menu.getByText('Minha Lista de Peças').click();
     await expect(page).toHaveURL(/\/usina_vale\/parts-list$/);

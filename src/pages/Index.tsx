@@ -2,10 +2,10 @@ import React, { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { format } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
-import { ArrowRight, Database, Clock, List, ClipboardList, CalendarDays, Menu, type LucideIcon } from 'lucide-react';
+import { ArrowRight, Database, Clock, List, CalendarDays, Menu, type LucideIcon } from 'lucide-react';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useSession } from '@/components/SessionContextProvider';
-import { getAfsFromService, getDailyServiceOrders, getApontamentos } from '@/services/partListService';
+import { getAfsFromService, getApontamentos } from '@/services/partListService';
 import HomeSearch from '@/components/home/HomeSearch';
 import HomeOsTodayCard from '@/components/home/HomeOsTodayCard';
 import { getListsData, type LocalList } from '@/services/localListStorage';
@@ -17,7 +17,7 @@ import RecentSearchesList from '@/components/part-search/RecentSearchesList';
 import ListIcon from '@/components/list-icon/ListIcon';
 import ListCover from '@/components/list-cover/ListCover';
 import { isVisibleMenuItem } from '@/components/mobile/MobileListBrowser';
-import { calculateOsAndPercursoTimes, formatDuration, getOperationalDate } from '@/lib/utils';
+import { getOperationalDate } from '@/lib/utils';
 import { summarizeMonth, formatDuration as formatHours } from '@/lib/timesheet';
 import { clearRecent, loadRecent, saveRecent } from '@/lib/recentSearches';
 
@@ -32,7 +32,6 @@ interface HomeItem {
 }
 
 interface HomeSummary {
-  orders?: string;
   catalog?: string;
   lists?: string;
   timesheet?: string;
@@ -85,10 +84,9 @@ const Index = () => {
     const today = getOperationalDate();
 
     const load = async () => {
-      const [listsData, menu, orders, apontamentos] = await Promise.all([
+      const [listsData, menu, apontamentos] = await Promise.all([
         getListsData(company).catch(() => null),
         getMenuStructure(company).catch(() => null),
-        session ? getDailyServiceOrders(user?.id, format(today, 'yyyy-MM-dd'), company).catch(() => null) : Promise.resolve(null),
         session && user && canAccessTimeTracking
           ? getApontamentos(user.id, format(today, 'yyyy-MM'), company).catch(() => null)
           : Promise.resolve(null),
@@ -96,13 +94,6 @@ const Index = () => {
       if (cancelled) return;
 
       const next: HomeSummary = {};
-      if (orders) {
-        const { osMinutes } = calculateOsAndPercursoTimes(orders);
-        const osCount = orders.filter(o => !o.is_percurso).length;
-        next.orders = `${plural(osCount, 'OS', 'OS')} hoje · ${formatDuration(osMinutes)} em OS`;
-      } else if (!session) {
-        next.orders = 'Salvas neste aparelho';
-      }
       if (menu) {
         const categories = menu.filter(isVisibleMenuItem).length;
         next.catalog = plural(categories, 'categoria', 'categorias');
@@ -127,7 +118,6 @@ const Index = () => {
   }, [isCompact, company, session, user, canAccessTimeTracking]);
 
   const homeItems: HomeItem[] = [
-    { key: 'orders', to: `/${company}/service-orders`, img: '12.png', icon: ClipboardList, title: 'Ordens de Serviço', subtitle: summary?.orders },
     { key: 'catalog', to: `/${company}/custom-menu-view`, img: '11.png', icon: Menu, title: 'Catálogo de Peças', subtitle: summary?.catalog },
     { key: 'parts-list', to: `/${company}/parts-list`, img: '8.png', icon: List, title: 'Minha Lista de Peças', subtitle: summary?.lists },
     { key: 'schedule', to: 'https://escala.eletricarpm.com.br', external: true, img: '9.png', icon: CalendarDays, title: 'Escala Anual', subtitle: 'Abre em nova aba' },
