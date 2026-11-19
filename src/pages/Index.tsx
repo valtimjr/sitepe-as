@@ -7,6 +7,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { useSession } from '@/components/SessionContextProvider';
 import { getAfsFromService, getDailyServiceOrders, getApontamentos } from '@/services/partListService';
 import HomeSearch from '@/components/home/HomeSearch';
+import HomeOsTodayCard from '@/components/home/HomeOsTodayCard';
 import { getListsData, type LocalList } from '@/services/localListStorage';
 import { getMenuStructure } from '@/services/customListService';
 import { useCompany } from '@/context/CompanyContext';
@@ -151,6 +152,7 @@ const Index = () => {
         <h1 className="mb-4 mt-2 text-center flex flex-col items-center gap-4">
           <img src={branding.logo} alt={branding.name} className="h-16 w-auto object-contain opacity-90" />
         </h1>
+        <HomeOsTodayCard size="sm" className="mb-3 w-full max-w-xl" />
         <nav className="flex flex-col gap-2 w-full max-w-xl" aria-label="Menu inicial" data-testid="home-menu">
           {homeItems.map(item => (
             <HomeMenuRow key={item.key} to={item.to} external={item.external} img={item.img} icon={item.icon} title={item.title} />
@@ -178,6 +180,8 @@ const Index = () => {
       ) : (
         <div className="space-y-6">
           <HomeSearch company={company} onSearch={goToSearch} />
+
+          <HomeOsTodayCard size="md" />
 
           <section>
             <span className="section-label mb-2 block">Atalhos</span>

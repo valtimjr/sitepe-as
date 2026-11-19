@@ -9,13 +9,9 @@ import { ServiceOrderCharts } from '@/components/ServiceOrderCharts';
 import { ServiceOrderData } from '@/services/partListService';
 import { useHideOnScroll } from '@/hooks/useScrollDirection';
 import { cn, formatDuration } from '@/lib/utils';
-
-interface DailyTimes {
-  osMinutes: number;
-  percursoMinutes: number;
-  waitingMinutes: number;
-  totalMinutes: number;
-}
+import type { DailyTimesBreakdown } from '@/services/shiftService';
+import OsDayBar from './OsDayBar';
+import OsPageIcon from './OsPageIcon';
 
 interface ServiceOrderDayHeaderProps {
   selectedDate: Date;
@@ -26,7 +22,12 @@ interface ServiceOrderDayHeaderProps {
   onToday: () => void;
   onDateChange: (date: Date | undefined) => void;
   osList: ServiceOrderData[];
-  dailyTimes: DailyTimes;
+  dailyTimes: DailyTimesBreakdown;
+  /** Toque num bloco de OS da barra do dia. */
+  onOsClick?: (id: string) => void;
+  /** Toque numa espera da barra do dia. */
+  onWaitingClick?: (start: string, end: string) => void;
+  highlightedOsId?: string | null;
   selectedCount: number;
   allSelected: boolean;
   onShare: () => void;
@@ -45,6 +46,9 @@ const ServiceOrderDayHeader: React.FC<ServiceOrderDayHeaderProps> = ({
   onDateChange,
   osList,
   dailyTimes,
+  onOsClick,
+  onWaitingClick,
+  highlightedOsId,
   selectedCount,
   allSelected,
   onShare,
@@ -70,7 +74,10 @@ const ServiceOrderDayHeader: React.FC<ServiceOrderDayHeaderProps> = ({
       data-testid="os-day-header"
     >
       <div className="flex items-center justify-between gap-2">
-        <h1 className="text-lg font-bold text-primary truncate">Ordens de Serviço</h1>
+        <div className="flex items-center gap-2 min-w-0">
+          <OsPageIcon className="h-7 w-7 shrink-0" fallbackClassName="shrink-0" />
+          <h1 className="text-lg font-bold text-primary truncate">Ordens de Serviço</h1>
+        </div>
         <div className="flex items-center gap-2 shrink-0">
           <ServiceOrderCharts osList={osList} currentDate={selectedDate} />
           <Button
@@ -139,6 +146,17 @@ const ServiceOrderDayHeader: React.FC<ServiceOrderDayHeaderProps> = ({
           ))}
         </div>
       )}
+
+      <OsDayBar
+        size="sm"
+        className="mt-0.5"
+        osList={osList}
+        dailyTimes={dailyTimes}
+        isToday={isToday}
+        onOsClick={onOsClick}
+        onWaitingClick={onWaitingClick}
+        highlightedId={highlightedOsId}
+      />
 
       {selectedCount > 0 && (
         <div className="mt-1.5 flex items-center gap-1 text-sm" data-testid="os-selection-bar">

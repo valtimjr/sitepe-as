@@ -1,9 +1,9 @@
 "use client";
 
-import React, { useState, useEffect, useCallback, useMemo, Suspense, lazy } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef, Suspense, lazy } from 'react';
 import { useAppRefresh } from '@/hooks/useAppRefresh';
 import ResponsiveSheetContent from '@/components/responsive/ResponsiveSheetContent';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { MadeWithDyad } from "@/components/made-with-dyad";
 import ServiceOrderListDisplay from '@/components/ServiceOrderListDisplay';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -31,7 +31,9 @@ import {
   calculateExportIntervals,
   buildInvalidTimesMessage,
 } from '@/lib/serviceOrderExport';
-import { supabase } from '@/integrations/supabase/client';
+import { useUserShift } from '@/hooks/useUserShift';
+import { buildDayRows, osSpan } from '@/lib/serviceOrderDayRows';
+import OsWaitingRow from '@/components/service-orders/desktop/OsWaitingRow';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -71,7 +73,11 @@ const ServiceOrderList: React.FC = () => {
   const [sortDirection, setSortDirection] = useState<'asc' | 'desc'>('asc');
   
   const [selectedOsIds, setSelectedOsIds] = useState<string[]>([]);
-  const [userShift, setUserShift] = useState<any>(null);
+  const shiftRef = useUserShift();
+  const [focusedOsId, setFocusedOsId] = useState<string | null>(null);
+  const [desktopFocusId, setDesktopFocusId] = useState<string | null>(null);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const urlHandled = useRef(false);
   const [invalidTimesDialog, setInvalidTimesDialog] = useState<{ title: string; lines: string[] } | null>(null);
   const [isShareOpen, setIsShareOpen] = useState(false);
   const [expandedIds, setExpandedIds] = useState<string[]>([]);
@@ -136,24 +142,6 @@ const ServiceOrderList: React.FC = () => {
 
   useAppRefresh(loadDailyOrders);
 
-  useEffect(() => {
-    const fetchUserShift = async () => {
-      if (!profile?.shift_code) return;
-      try {
-        const { data } = await supabase
-          .from('shifts')
-          .select('id, name, ref_code, entry_time, exit_time')
-          .eq('ref_code', profile.shift_code)
-          .eq('company', company)
-          .maybeSingle();
-        if (data) setUserShift(data);
-      } catch (err) {
-        console.error('Error fetching user shift:', err);
-      }
-    };
-    fetchUserShift();
-  }, [profile?.shift_code, company]);
-
   const sortedOsList = useMemo(() => {
     const getSortValue = (time?: string) => {
       if (!time) return sortDirection === 'asc' ? Infinity : -Infinity;
@@ -172,10 +160,33 @@ const ServiceOrderList: React.FC = () => {
     });
   }, [osList, sortDirection]);
 
-  const dailyTimes = useMemo(() => {
-    const shiftRef = userShift || profile?.shift_code;
-    return calculateDailyTimesAndGaps(osList, selectedDate, shiftRef);
-  }, [osList, selectedDate, userShift, profile?.shift_code]);
+  const dailyTimes = useMemo(
+    () => calculateDailyTimesAndGaps(osList, selectedDate, shiftRef),
+    [osList, selectedDate, shiftRef],
+  );
+
+  // Celular: OS e faixas de espera em ordem de horário
+  const dayRows = useMemo(
+    () => (osList.length > 0 ? buildDayRows(sortedOsList, dailyTimes.waitingIntervals, sortDirection) : []),
+    [osList.length, sortedOsList, dailyTimes.waitingIntervals, sortDirection],
+  );
+
+  // Hora final mais tarde do dia: sugestão para a próxima OS
+  const lastEnd = useMemo(() => {
+    let best: { end: number; time: string } | null = null;
+    for (const os of osList) {
+      const span = osSpan(os);
+      if (span && (!best || span[1] > best.end)) best = { end: span[1], time: os.hora_final };
+    }
+    return best?.time;
+  }, [osList]);
+
+  // Destaque do card tocado na barra some sozinho
+  useEffect(() => {
+    if (!focusedOsId) return;
+    const t = setTimeout(() => setFocusedOsId(null), 2500);
+    return () => clearTimeout(t);
+  }, [focusedOsId]);
 
   const handleToggleSelect = (id: string) => {
     setSelectedOsIds(prev =>
@@ -229,6 +240,18 @@ const ServiceOrderList: React.FC = () => {
 
   const setExpanded = (id: string, expanded: boolean) => {
     setExpandedIds(prev => (expanded ? [...prev.filter(i => i !== id), id] : prev.filter(i => i !== id)));
+  };
+
+  /** Celular: abre o card, rola até ele e destaca. */
+  const focusOs = (id: string) => {
+    tap();
+    setExpanded(id, true);
+    setFocusedOsId(id);
+    requestAnimationFrame(() => {
+      document
+        .querySelector(`[data-testid="os-card"][data-os-id="${id}"]`)
+        ?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    });
   };
 
   const openFormNow = (os?: ServiceOrderData, defaults?: FormDefaults) => {
@@ -372,7 +395,7 @@ const ServiceOrderList: React.FC = () => {
           osList,
           sortDirection,
           selectedDate,
-          userShift || profile?.shift_code
+          shiftRef
         );
       }
 
@@ -426,6 +449,28 @@ const ServiceOrderList: React.FC = () => {
     })), title);
     showSuccess(isSelectedMode ? 'PDF com as OS selecionadas gerado com sucesso!' : 'PDF gerado com sucesso!');
   };
+
+  // ?focus=<id> e ?novo=HH:MM-HH:MM (vindos do Início): executa uma vez e limpa a URL
+  useEffect(() => {
+    if (isLoading || urlHandled.current) return;
+    const focus = searchParams.get('focus');
+    const novo = searchParams.get('novo');
+    if (!focus && !novo) return;
+    urlHandled.current = true;
+    if (focus && osList.some(o => o.id === focus)) {
+      if (isCompact) focusOs(focus);
+      else setDesktopFocusId(focus);
+    } else if (novo) {
+      const [start, end] = novo.split('-');
+      const valid = (t?: string) => (t && /^\d{2}:\d{2}$/.test(t) ? t : undefined);
+      handleOpenForm(undefined, { start: valid(start), end: valid(end) });
+    }
+    const next = new URLSearchParams(searchParams);
+    next.delete('focus');
+    next.delete('novo');
+    setSearchParams(next, { replace: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isLoading, searchParams]);
 
   const formElement = (
     <Suspense fallback={<div className={isCompact ? undefined : 'p-4'}><FormSkeleton /></div>}>
@@ -533,6 +578,8 @@ const ServiceOrderList: React.FC = () => {
           formElement={formElement}
           onSaveOs={handleSaveOS}
           onDeleteOs={handleDeleteOS}
+          focusRequestId={desktopFocusId}
+          onFocusHandled={() => setDesktopFocusId(null)}
         />
         {dialogs}
         <MadeWithDyad />
@@ -551,6 +598,9 @@ const ServiceOrderList: React.FC = () => {
         onDateChange={handleDateChange}
         osList={osList}
         dailyTimes={dailyTimes}
+        onOsClick={focusOs}
+        onWaitingClick={(start, end) => { tap(); handleOpenForm(undefined, { start, end }); }}
+        highlightedOsId={focusedOsId}
         selectedCount={selectedOsIds.length}
         allSelected={sortedOsList.length > 0 && sortedOsList.every(os => selectedOsIds.includes(os.id))}
         onShare={() => setIsShareOpen(true)}
@@ -603,22 +653,42 @@ const ServiceOrderList: React.FC = () => {
               <p className="text-xs mt-1">Toque em + para criar. Deslize para o lado para trocar de dia.</p>
             </div>
           ) : (
-            <div className="space-y-2.5">
-              {sortedOsList.map(os => (
-                <ServiceOrderListDisplay
-                  key={os.id}
-                  compact
-                  group={os}
-                  expanded={expandedIds.includes(os.id)}
-                  onExpandedChange={(value) => setExpanded(os.id, value)}
-                  onEdit={() => handleOpenForm(os)}
-                  onDuplicate={() => handleOpenForm(undefined, { start: os.hora_final })}
-                  onDelete={() => handleDeleteOS(os.id)}
-                  onSave={handleSaveOS}
-                  isSelected={selectedOsIds.includes(os.id)}
-                  onSelectChange={() => handleToggleSelect(os.id)}
-                />
-              ))}
+            <div className="space-y-2.5" data-testid="os-day-list">
+              {dayRows.map(row =>
+                row.kind === 'waiting' ? (
+                  <OsWaitingRow
+                    key={`w-${row.start}`}
+                    compact
+                    start={row.start}
+                    end={row.end}
+                    durationMinutes={row.durationMinutes}
+                    onRegister={() => { tap(); handleOpenForm(undefined, { start: row.start, end: row.end }); }}
+                  />
+                ) : (
+                  <ServiceOrderListDisplay
+                    key={row.os.id}
+                    compact
+                    group={row.os}
+                    expanded={expandedIds.includes(row.os.id)}
+                    onExpandedChange={(value) => setExpanded(row.os.id, value)}
+                    onEdit={() => handleOpenForm(row.os)}
+                    onDuplicate={() => handleOpenForm(undefined, { start: row.os.hora_final })}
+                    onDelete={() => handleDeleteOS(row.os.id)}
+                    onSave={handleSaveOS}
+                    isSelected={selectedOsIds.includes(row.os.id)}
+                    onSelectChange={() => handleToggleSelect(row.os.id)}
+                    highlighted={focusedOsId === row.os.id || (isFormOpen && editingOs?.id === row.os.id)}
+                  />
+                ),
+              )}
+              <button
+                type="button"
+                className="flex h-11 w-full items-center justify-center gap-1.5 rounded-lg border border-dashed text-sm font-semibold text-primary active:bg-primary/10"
+                onClick={() => { tap(); handleOpenForm(undefined, lastEnd ? { start: lastEnd } : undefined); }}
+                data-testid="os-new-after"
+              >
+                <Plus className="h-4 w-4" /> {lastEnd ? `Nova OS a partir de ${lastEnd}` : 'Nova OS'}
+              </button>
             </div>
           )}
         </div>

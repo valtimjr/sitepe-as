@@ -159,6 +159,23 @@ test.describe('Busca de peças no celular', () => {
     await expect(page.getByTestId('search-parts-input')).toHaveValue('grupo-a');
   });
 
+  test('lupa: favoritar uma peça faz ela aparecer em Meus favoritos com o campo vazio', async ({ page }) => {
+    await page.goto('/usina_vale');
+    await page.getByTestId('bottom-nav-search').click();
+    const overlay = page.getByTestId('mobile-search-overlay');
+    await expect(overlay.getByTestId('mobile-search-favorites')).toBeVisible();
+    await expect(overlay.getByTestId('favorites-empty')).toBeVisible({ timeout: 15000 });
+
+    await page.getByTestId('mobile-search-input').fill('filtro');
+    await overlay.getByRole('button', { name: 'Adicionar FLT-100 aos favoritos' }).click({ timeout: 15000 });
+    await expect(overlay.getByTestId('fav-group-favorite')).toBeVisible();
+
+    await overlay.getByRole('button', { name: 'Limpar busca' }).click();
+    const favorites = overlay.getByTestId('mobile-search-favorites');
+    await expect(favorites.getByTestId('fav-group-favorite')).toBeVisible();
+    await expect(favorites.getByTestId('favorite-suggestion-item')).toContainText(['FLT-100']);
+  });
+
   test('com o campo vazio mostra as buscas recentes', async ({ page }) => {
     await page.addInitScript(() => {
       localStorage.setItem('autoboard_recent_searches', JSON.stringify(['correia', 'rolamento']));

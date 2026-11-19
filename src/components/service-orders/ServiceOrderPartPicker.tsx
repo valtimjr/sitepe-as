@@ -1,10 +1,11 @@
 import React, { useState } from 'react';
-import { Check, Search, Star } from 'lucide-react';
+import { Check, Search } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
 import type { Part } from '@/services/partListService';
 import { usePartSearch } from './usePartSearch';
+import FavoriteSuggestionsList from '@/components/search/FavoriteSuggestionsList';
 import type { PickedPart } from './mergeParts';
 
 interface ServiceOrderPartPickerProps {
@@ -14,8 +15,7 @@ interface ServiceOrderPartPickerProps {
 
 /** Busca de peça inline (desktop) com favoritos, sugestões da profissão e resultados. */
 const ServiceOrderPartPicker: React.FC<ServiceOrderPartPickerProps> = ({ onConfirm }) => {
-  const { query, setQuery, results, favoriteParts, frequentParts, isFavorite, toggleFavorite, frequentCodes } =
-    usePartSearch();
+  const { query, setQuery, results, suggestions, listsLoading, isFavorite, toggleFavorite } = usePartSearch();
   const [isSearchFocused, setIsSearchFocused] = useState(false);
   const [selectedPart, setSelectedPart] = useState<Part | null>(null);
   const [quantity, setQuantity] = useState<number | ''>(1);
@@ -51,77 +51,18 @@ const ServiceOrderPartPicker: React.FC<ServiceOrderPartPickerProps> = ({ onConfi
   };
 
   const renderResults = () => {
-    if (results.length === 0) {
-      return (
-        <div className="px-3 py-2 text-sm text-muted-foreground">
-          {query.length > 0 ? 'Nenhuma peça encontrada.' : 'Digite para buscar uma peça.'}
-        </div>
-      );
+    if (results.length === 0 && query.trim()) {
+      return <div className="px-3 py-2 text-sm text-muted-foreground">Nenhuma peça encontrada.</div>;
     }
-    return results.map((part, index) => {
-      const isFrequent = frequentCodes.has((part.codigo || '').toLowerCase());
-      const isFav = isFavorite(part);
-      const showFavoriteHeader = query.length === 0 && index === 0 && part.itemType === 'favorite';
-      const showFrequentHeader =
-        query.length === 0 &&
-        part.itemType === 'frequent' &&
-        (index === 0 || results[index - 1].itemType === 'favorite');
-
-      return (
-        <React.Fragment key={part.id || `disp-${index}`}>
-          {showFavoriteHeader && (
-            <div className="px-3 py-2 text-xs font-bold text-amber-600 bg-amber-50 dark:bg-amber-950/40 border-b flex items-center gap-1.5 sticky top-0 z-10">
-              <Star className="h-3.5 w-3.5 fill-amber-500 text-amber-500" /> MEUS FAVORITOS
-            </div>
-          )}
-          {showFrequentHeader && (
-            <div className="px-3 py-2 text-xs font-bold text-blue-600 bg-blue-50 dark:bg-blue-950/40 border-b flex items-center gap-1.5 sticky top-0 z-10">
-              <span>⭐</span> SUGESTÕES PARA SUA PROFISSÃO
-            </div>
-          )}
-          <div
-            role="button"
-            tabIndex={0}
-            data-testid="part-picker-result"
-            className="px-3 py-2 text-sm hover:bg-muted active:bg-muted cursor-pointer border-b last:border-0 flex items-center justify-between"
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={() => handleSelectPart(part)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') handleSelectPart(part);
-            }}
-          >
-            <div className="flex flex-col flex-grow pr-2 min-w-0">
-              <div className="flex items-center gap-2">
-                <div className="font-bold text-blue-600">{part.codigo}</div>
-                {isFrequent && (
-                  <span className="text-blue-500 font-bold text-sm" title="Peça recomendada para sua profissão">★</span>
-                )}
-              </div>
-              <div className="text-xs text-muted-foreground line-clamp-2">{part.name || part.descricao}</div>
-            </div>
-            <button
-              type="button"
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={(e) => {
-                e.stopPropagation();
-                e.preventDefault();
-                toggleFavorite(part);
-              }}
-              className="p-1 rounded-full hover:bg-gray-200 dark:hover:bg-gray-700 transition-colors shrink-0 flex items-center justify-center"
-              title={isFav ? 'Remover dos favoritos' : 'Adicionar aos favoritos'}
-              aria-label={isFav ? 'Remover dos favoritos' : 'Adicionar aos favoritos'}
-            >
-              <Star
-                className={cn(
-                  'h-4 w-4 transition-all duration-200',
-                  isFav ? 'fill-amber-500 text-amber-500 scale-110' : 'text-gray-300 dark:text-gray-600 hover:text-amber-400',
-                )}
-              />
-            </button>
-          </div>
-        </React.Fragment>
-      );
-    });
+    return (
+      <FavoriteSuggestionsList
+        items={query.trim() ? results : suggestions}
+        isLoading={!query.trim() && listsLoading}
+        onSelect={handleSelectPart}
+        isFavorite={isFavorite}
+        onToggleFavorite={toggleFavorite}
+      />
+    );
   };
 
   return (
@@ -138,8 +79,8 @@ const ServiceOrderPartPicker: React.FC<ServiceOrderPartPickerProps> = ({ onConfi
           autoFocus
           autoComplete="off"
         />
-        {isSearchFocused && !selectedPart && (query.length > 0 || frequentParts.length > 0 || favoriteParts.length > 0) && (
-          <div className="absolute z-[60] w-full mt-1 bg-popover rounded-md border shadow-2xl max-h-60 overflow-y-auto">
+        {isSearchFocused && !selectedPart && (
+          <div className="absolute z-[60] w-full mt-1 bg-popover border shadow-2xl max-h-60 overflow-y-auto">
             {renderResults()}
           </div>
         )}

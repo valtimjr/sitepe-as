@@ -6,9 +6,12 @@ import PartDetailsSheet from './PartDetailsSheet';
 import PartAddSheet from './PartAddSheet';
 import type { Part } from '@/types/supabase';
 import type { CompanyType } from '@/types/company';
+import { FavoriteGroupHeader } from '@/components/search/FavoriteSuggestionsList';
+import type { PartItemType } from '@/hooks/useFavoriteSuggestions';
 
 interface PartSearchResultsProps {
-  parts: Part[];
+  /** Pode vir com `itemType` (favoritos e sugestões na frente, com cabeçalho). */
+  parts: (Part & { itemType?: PartItemType })[];
   isLoading: boolean;
   query: string;
   company: CompanyType;
@@ -19,6 +22,8 @@ interface PartSearchResultsProps {
   idPrefix?: string;
   /** Conteúdo depois da lista (ex.: "Ver todos", marcador da rolagem infinita). */
   footer?: React.ReactNode;
+  /** Estrela de favorito nos cards. */
+  favorites?: { isFavorite: (part: Part) => boolean; onToggleFavorite: (part: Part) => void };
 }
 
 /** Lista de cards de peça com skeleton, estado vazio e as gavetas de tags, detalhes e adicionar. */
@@ -31,6 +36,7 @@ const PartSearchResults: React.FC<PartSearchResultsProps> = ({
   onClear,
   idPrefix = 'search',
   footer,
+  favorites,
 }) => {
   const [selected, setSelected] = useState<Part | null>(null);
   const [detailsOpen, setDetailsOpen] = useState(false);
@@ -76,17 +82,29 @@ const PartSearchResults: React.FC<PartSearchResultsProps> = ({
         </div>
       ) : (
         <ul className="space-y-2" data-testid="part-search-results">
-          {parts.map(part => (
-            <PartSearchCard
-              key={part.id}
-              part={part}
-              company={company}
-              onOpenDetails={openDetails}
-              onOpenTags={openTags}
-              onSearch={onSearch}
-              idPrefix={idPrefix}
-            />
-          ))}
+          {parts.map((part, i) => {
+            const type = part.itemType;
+            const showHeader = !!type && type !== 'normal' && (i === 0 || parts[i - 1].itemType !== type);
+            return (
+              <React.Fragment key={`${type ?? ''}-${part.id}`}>
+                {showHeader && (
+                  <li className="list-none">
+                    <FavoriteGroupHeader type={type!} className="border" />
+                  </li>
+                )}
+                <PartSearchCard
+                  part={part}
+                  company={company}
+                  onOpenDetails={openDetails}
+                  onOpenTags={openTags}
+                  onSearch={onSearch}
+                  idPrefix={idPrefix}
+                  isFavorite={favorites?.isFavorite(part)}
+                  onToggleFavorite={favorites?.onToggleFavorite}
+                />
+              </React.Fragment>
+            );
+          })}
         </ul>
       )}
       {parts.length > 0 && footer}

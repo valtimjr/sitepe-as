@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Check, ListPlus, Pencil, Search, Star, X } from 'lucide-react';
+import { Check, ListPlus, Pencil, Search, X } from 'lucide-react';
 import { Sheet, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import ResponsiveSheetContent from '@/components/responsive/ResponsiveSheetContent';
 import { Button } from '@/components/ui/button';
@@ -22,7 +22,8 @@ import { cn } from '@/lib/utils';
 import QuantityStepper from './QuantityStepper';
 import PartResultRow from './PartResultRow';
 import PartSelectionTray from './PartSelectionTray';
-import { usePartSearch, type DisplayPart, type PartItemType } from './usePartSearch';
+import { usePartSearch, type DisplayPart } from './usePartSearch';
+import { EMPTY_FAVORITES_TEXT, FavoriteGroupHeader } from '@/components/search/FavoriteSuggestionsList';
 import { partKey, type PickedPart } from './mergeParts';
 
 export interface PartPickerSheetProps {
@@ -42,22 +43,6 @@ export interface PartPickerSheetProps {
 type SelectionItem = Omit<PickedPart, 'quantidade'> & { quantidade: number | '' };
 
 const PAGE_SIZE = 40;
-
-const SECTION_HEADERS: Record<PartItemType, React.ReactNode> = {
-  favorite: (
-    <div className="px-3 py-2 text-xs font-bold text-amber-600 bg-amber-50 dark:bg-amber-950/40 border-b flex items-center gap-1.5">
-      <Star className="h-3.5 w-3.5 fill-amber-500 text-amber-500" /> MEUS FAVORITOS
-    </div>
-  ),
-  frequent: (
-    <div className="px-3 py-2 text-xs font-bold text-blue-600 bg-blue-50 dark:bg-blue-950/40 border-b flex items-center gap-1.5">
-      <span>⭐</span> SUGESTÕES DA PROFISSÃO
-    </div>
-  ),
-  normal: (
-    <div className="px-3 py-2 text-xs font-bold text-muted-foreground bg-muted/50 border-b">RESULTADOS DA BUSCA</div>
-  ),
-};
 
 /** Gaveta para escolher várias peças de uma vez (celular). */
 const PartPickerSheet: React.FC<PartPickerSheetProps> = ({
@@ -191,7 +176,7 @@ const PartPickerSheet: React.FC<PartPickerSheetProps> = ({
       }
       return (
         <div className="px-4 py-8 text-center text-sm text-muted-foreground">
-          {trimmed ? 'Nenhuma peça encontrada.' : 'Digite para buscar uma peça.'}
+          {trimmed ? 'Nenhuma peça encontrada.' : EMPTY_FAVORITES_TEXT}
         </div>
       );
     }
@@ -203,7 +188,7 @@ const PartPickerSheet: React.FC<PartPickerSheetProps> = ({
           const qty = selectedQty.get(partKey({ codigo_peca: part.codigo || '', descricao: part.descricao || part.name || '' }));
           return (
             <React.Fragment key={part.id || `${part.itemType}-${part.codigo}-${index}`}>
-              {showHeader && SECTION_HEADERS[part.itemType]}
+              {showHeader && <FavoriteGroupHeader type={part.itemType} />}
               <PartResultRow
                 part={part}
                 quantity={qty ?? 0}

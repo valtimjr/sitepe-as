@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import { ArrowLeft, ChevronRight, Search, X } from 'lucide-react';
@@ -8,6 +8,8 @@ import { usePartSearch } from '@/hooks/usePartSearch';
 import { clearRecent, loadRecent, saveRecent } from '@/lib/recentSearches';
 import PartSearchResults from '@/components/part-search/PartSearchResults';
 import RecentSearchesList from '@/components/part-search/RecentSearchesList';
+import FavoriteSuggestionsList from '@/components/search/FavoriteSuggestionsList';
+import { useFavoriteSuggestions } from '@/hooks/useFavoriteSuggestions';
 
 /** Busca rápida em tela cheia (celular/tablet). */
 const MobileSearchOverlay: React.FC = () => {
@@ -18,6 +20,14 @@ const MobileSearchOverlay: React.FC = () => {
   const [query, setQuery] = useState('');
   const [recent, setRecent] = useState<string[]>([]);
   const { parts, isLoading } = usePartSearch({ query: isSearchOpen ? query : '', company, pageSize: 20, singlePage: true });
+  const fav = useFavoriteSuggestions({ enabled: isSearchOpen });
+  // Favoritos e sugestões que batem com o termo vêm primeiro
+  const merged = useMemo(() => (query.trim() ? fav.mergeWithResults(query, parts, 3) : []), [fav.mergeWithResults, query, parts]);
+  const suggestions = useMemo(() => fav.mergeWithResults('', []), [fav.mergeWithResults]);
+  const favoriteOptions = useMemo(
+    () => ({ isFavorite: fav.isFavorite, onToggleFavorite: fav.toggleFavorite }),
+    [fav.isFavorite, fav.toggleFavorite],
+  );
 
   useEffect(() => {
     if (!isSearchOpen) return;
@@ -113,18 +123,31 @@ const MobileSearchOverlay: React.FC = () => {
         onTouchMove={() => inputRef.current?.blur()}
       >
         {!query.trim() ? (
-          <RecentSearchesList
-            recent={recent}
-            onSelect={setQuery}
-            onClear={() => {
-              clearRecent();
-              setRecent([]);
-            }}
-          />
+          <>
+            <div className="border-b" data-testid="mobile-search-favorites">
+              <FavoriteSuggestionsList
+                items={suggestions}
+                isLoading={fav.isLoading}
+                onSelect={(part) => searchTerm(part.codigo)}
+                isFavorite={fav.isFavorite}
+                onToggleFavorite={fav.toggleFavorite}
+                className="[&_[role=option]]:min-h-11"
+              />
+            </div>
+            <RecentSearchesList
+              recent={recent}
+              onSelect={setQuery}
+              onClear={() => {
+                clearRecent();
+                setRecent([]);
+              }}
+            />
+          </>
         ) : (
           <div className="p-3">
             <PartSearchResults
-              parts={parts}
+              parts={merged}
+              favorites={favoriteOptions}
               isLoading={isLoading}
               query={query}
               company={company}

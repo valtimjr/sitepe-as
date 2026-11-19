@@ -18,6 +18,7 @@ import OsDayTimeline from './OsDayTimeline';
 import OsDesktopCard from './OsDesktopCard';
 import OsWaitingRow from './OsWaitingRow';
 import OsFormColumn from './OsFormColumn';
+import OsPageIcon from '../OsPageIcon';
 
 export interface FormDefaults {
   start?: string;
@@ -50,6 +51,9 @@ interface ServiceOrdersDesktopProps {
   formElement: React.ReactNode;
   onSaveOs: (os: ServiceOrderData) => void;
   onDeleteOs: (id: string) => void;
+  /** OS a destacar quando a tela abre (?focus=<id>). */
+  focusRequestId?: string | null;
+  onFocusHandled?: () => void;
 }
 
 const isDialogOpen = () =>
@@ -81,6 +85,8 @@ const ServiceOrdersDesktop: React.FC<ServiceOrdersDesktopProps> = ({
   formElement,
   onSaveOs,
   onDeleteOs,
+  focusRequestId,
+  onFocusHandled,
 }) => {
   const [expandedIds, setExpandedIds] = useState<string[]>([]);
   const [focusedOsId, setFocusedOsId] = useState<string | null>(null);
@@ -148,6 +154,13 @@ const ServiceOrdersDesktop: React.FC<ServiceOrdersDesktopProps> = ({
     });
   };
 
+  useEffect(() => {
+    if (!focusRequestId) return;
+    focusOs(focusRequestId);
+    onFocusHandled?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focusRequestId]);
+
   // Atalhos: N · ← → · Esc
   const keyState = useRef({ formOpen, hasSession, onPrev, onNext, onRequestCloseForm, openForm });
   keyState.current = { formOpen, hasSession, onPrev, onNext, onRequestCloseForm, openForm };
@@ -186,8 +199,8 @@ const ServiceOrdersDesktop: React.FC<ServiceOrdersDesktopProps> = ({
         <div className="min-w-0 flex-1 space-y-4" data-testid="os-main-column">
           {/* Cabeçalho */}
           <div className="flat-card flex flex-wrap items-center gap-3 px-4 py-3">
-            <span className="icon-tile">
-              <ClipboardList className="h-5 w-5" />
+            <span className="icon-tile bg-transparent">
+              <OsPageIcon className="h-10 w-10" />
             </span>
             <div className="min-w-0">
               <h1 className="page-title">Ordens de Serviço</h1>

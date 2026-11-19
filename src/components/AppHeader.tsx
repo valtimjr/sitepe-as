@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { Settings, LogIn, LogOut, User as UserIcon, Menu, Search, Loader2, WifiOff, ChevronDown } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -24,6 +24,7 @@ import { useIsCompact } from '@/hooks/use-compact';
 import { useMobileNav } from '@/context/MobileNavContext';
 import { useHideOnScroll } from '@/hooks/useScrollDirection';
 import { usePartSearch } from '@/hooks/usePartSearch';
+import { useFavoriteSuggestions } from '@/hooks/useFavoriteSuggestions';
 import { saveRecent } from '@/lib/recentSearches';
 import { tap } from '@/lib/haptics';
 
@@ -42,6 +43,7 @@ const AppHeader: React.FC = () => {
   const location = useLocation();
   const [query, setQuery] = useState('');
   const [showResults, setShowResults] = useState(false);
+  const [searchActivated, setSearchActivated] = useState(false);
   const [activeIndex, setActiveIndex] = useState(-1);
   const [isLoginModalOpen, setIsLoginModalOpen] = useState(false);
   const isCompact = useIsCompact();
@@ -55,12 +57,17 @@ const AppHeader: React.FC = () => {
   const isHomePage = location.pathname.replace(/\/+$/, '') === `/${company}`;
   const showHeaderSearch = !isLoginPage && !isHomePage;
 
-  const { parts: searchResults, isLoading: isSearching, catalog } = usePartSearch({
+  const { parts: rawResults, isLoading: isSearching, catalog } = usePartSearch({
     query: isCompact || !showHeaderSearch ? '' : query,
     company,
     pageSize: 6,
     singlePage: true,
   });
+  const fav = useFavoriteSuggestions({ enabled: searchActivated && !isCompact });
+  const searchResults = useMemo(
+    () => (query.trim() ? fav.mergeWithResults(query, rawResults, 3).slice(0, 6) : fav.mergeWithResults('', [])),
+    [fav.mergeWithResults, query, rawResults],
+  );
   const [isOffline, setIsOffline] = useState(false);
 
   // Monitor de conexão com o Supabase: só mostra aviso quando cai
@@ -220,12 +227,15 @@ const AppHeader: React.FC = () => {
                     e.currentTarget.blur();
                   }
                 }}
-                onFocus={() => query && setShowResults(true)}
+                onFocus={() => {
+                  setSearchActivated(true);
+                  setShowResults(true);
+                }}
                 autoComplete="off"
               />
               <span className="kbd pointer-events-none absolute right-3 top-1/2 -translate-y-1/2">/</span>
 
-              {showResults && query.trim() && (
+              {showResults && searchActivated && (
                 <PartQuickResults
                   query={query}
                   parts={searchResults}
@@ -236,6 +246,7 @@ const AppHeader: React.FC = () => {
                   activeIndex={activeIndex}
                   onActiveIndexChange={setActiveIndex}
                   catalogProgress={catalog}
+                  favorites={{ isFavorite: fav.isFavorite, onToggleFavorite: fav.toggleFavorite, isLoading: fav.isLoading }}
                 />
               )}
             </div>

@@ -22,6 +22,7 @@ import { isTypingTarget } from '@/components/AppHeader';
 import QuantityStepper from '@/components/service-orders/QuantityStepper';
 import PartResultRow from '@/components/service-orders/PartResultRow';
 import { usePartSearch, type DisplayPart } from '@/components/service-orders/usePartSearch';
+import FavoriteSuggestionsList, { FavoriteGroupHeader } from '@/components/search/FavoriteSuggestionsList';
 import { useCompany } from '@/context/CompanyContext';
 import { addItemsToList, type LocalList } from '@/services/localListStorage';
 import type { SimplePartItem } from '@/services/partListService';
@@ -128,7 +129,9 @@ const PartsListDesktop: React.FC<PartsListDesktopProps> = ({
   const relatedMap = useRelatedParts(items);
   const flashIds = useFlashNewItems(items, activeList?.id);
   const afs = useAfs();
-  const search = usePartSearch();
+  // Favoritos e sugestões só são buscados no primeiro foco
+  const [searchActivated, setSearchActivated] = useState(false);
+  const search = usePartSearch({ enabled: searchActivated });
 
   const [qty, setQty] = useState<number | ''>(1);
   const [af, setAf] = useState('');
@@ -168,7 +171,9 @@ const PartsListDesktop: React.FC<PartsListDesktopProps> = ({
     setGroupByAf(false);
   }, [activeList?.id]);
 
-  useEffect(() => setActiveResult(0), [search.query]);
+  // Com termo, Enter adiciona a 1ª opção; campo vazio só seleciona pelas setas
+  const hasTerm = !!search.query.trim();
+  useEffect(() => setActiveResult(hasTerm ? 0 : -1), [hasTerm, search.query]);
 
   // Fecha os resultados ao clicar fora da barra
   useEffect(() => {
@@ -230,7 +235,7 @@ const PartsListDesktop: React.FC<PartsListDesktopProps> = ({
     searchRef.current?.focus();
   };
 
-  const searchResults = search.query.trim() ? search.results.slice(0, 8) : [];
+  const searchResults = hasTerm ? search.results.slice(0, 8) : search.suggestions;
 
   const handleBarKey = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key === 'ArrowDown' && searchResults.length) {
@@ -430,7 +435,10 @@ const PartsListDesktop: React.FC<PartsListDesktopProps> = ({
                     search.setQuery(e.target.value);
                     setShowResults(true);
                   }}
-                  onFocus={() => setShowResults(true)}
+                  onFocus={() => {
+                    setSearchActivated(true);
+                    setShowResults(true);
+                  }}
                   onKeyDown={handleBarKey}
                   placeholder="Código, descrição ou tags"
                   aria-label="Buscar peça para adicionar"
@@ -464,14 +472,31 @@ const PartsListDesktop: React.FC<PartsListDesktopProps> = ({
               </Button>
             </div>
 
-            {showResults && search.query.trim() && (
+            {showResults && searchActivated && !hasTerm && (
+              <div className="absolute left-3 right-3 top-full z-30 mt-1 flat-card shadow-lg max-h-96 overflow-y-auto" data-testid="parts-list-add-favorites">
+                <FavoriteSuggestionsList
+                  items={searchResults}
+                  isLoading={search.listsLoading}
+                  activeIndex={activeResult}
+                  onActiveIndexChange={setActiveResult}
+                  onSelect={(p) => addFromBar(p)}
+                  isFavorite={search.isFavorite}
+                  onToggleFavorite={search.toggleFavorite}
+                />
+              </div>
+            )}
+
+            {showResults && hasTerm && (
               <div className="absolute left-3 right-3 top-full z-30 mt-1 flat-card shadow-lg max-h-96 overflow-y-auto" data-testid="parts-list-add-results">
                 {searchResults.map((part, i) => (
                   <div
-                    key={`${part.id}-${part.codigo}`}
+                    key={`${part.itemType}-${part.id}-${part.codigo}`}
                     className={cn(i === activeResult && 'bg-primary/5')}
                     onMouseEnter={() => setActiveResult(i)}
                   >
+                    {part.itemType !== 'normal' && (i === 0 || searchResults[i - 1].itemType !== part.itemType) && (
+                      <FavoriteGroupHeader type={part.itemType} />
+                    )}
                     <PartResultRow
                       part={part}
                       quantity={0}

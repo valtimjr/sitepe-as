@@ -1,7 +1,8 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Search } from 'lucide-react';
 import PartQuickResults, { moveActiveIndex } from '@/components/search/PartQuickResults';
 import { usePartSearch } from '@/hooks/usePartSearch';
+import { useFavoriteSuggestions } from '@/hooks/useFavoriteSuggestions';
 import { isInsideListSelector } from '@/lib/utils';
 import type { CompanyType } from '@/types/company';
 
@@ -11,13 +12,19 @@ interface HomeSearchProps {
   onSearch: (term: string) => void;
 }
 
-/** Busca grande do Início, com resultados rápidos ao digitar. */
+/** Busca grande do Início: favoritos e sugestões ao focar; resultados rápidos ao digitar. */
 const HomeSearch: React.FC<HomeSearchProps> = ({ company, onSearch }) => {
   const [query, setQuery] = useState('');
   const [open, setOpen] = useState(false);
+  const [activated, setActivated] = useState(false);
   const [activeIndex, setActiveIndex] = useState(-1);
   const containerRef = useRef<HTMLFormElement>(null);
   const { parts, isLoading, catalog } = usePartSearch({ query, company, pageSize: 8, singlePage: true });
+  const fav = useFavoriteSuggestions({ enabled: activated });
+  const items = useMemo(
+    () => (query.trim() ? fav.mergeWithResults(query, parts, 3).slice(0, 8) : fav.mergeWithResults('', [])),
+    [fav.mergeWithResults, query, parts],
+  );
 
   useEffect(() => {
     const onMouseDown = (event: MouseEvent) => {
@@ -42,7 +49,7 @@ const HomeSearch: React.FC<HomeSearchProps> = ({ company, onSearch }) => {
       className="relative"
       onSubmit={(e) => {
         e.preventDefault();
-        const active = open ? parts[activeIndex] : undefined;
+        const active = open ? items[activeIndex] : undefined;
         go(active ? active.codigo : query);
       }}
     >
@@ -55,14 +62,17 @@ const HomeSearch: React.FC<HomeSearchProps> = ({ company, onSearch }) => {
           setOpen(true);
           setActiveIndex(-1);
         }}
-        onFocus={() => query.trim() && setOpen(true)}
+        onFocus={() => {
+          setActivated(true);
+          setOpen(true);
+        }}
         onKeyDown={(e) => {
           if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-            if (!parts.length) return;
+            if (!items.length) return;
             e.preventDefault();
             setOpen(true);
             const step = e.key === 'ArrowDown' ? 1 : -1;
-            setActiveIndex(i => moveActiveIndex(i, step, parts.length));
+            setActiveIndex(i => moveActiveIndex(i, step, items.length));
           }
           if (e.key === 'Escape') {
             setOpen(false);
@@ -78,10 +88,10 @@ const HomeSearch: React.FC<HomeSearchProps> = ({ company, onSearch }) => {
       />
       <span className="kbd pointer-events-none absolute right-4 top-1/2 -translate-y-1/2">/</span>
 
-      {open && query.trim() && (
+      {open && activated && (
         <PartQuickResults
           query={query}
-          parts={parts}
+          parts={items}
           isLoading={isLoading}
           company={company}
           onSelect={part => go(part.codigo)}
@@ -89,6 +99,7 @@ const HomeSearch: React.FC<HomeSearchProps> = ({ company, onSearch }) => {
           activeIndex={activeIndex}
           onActiveIndexChange={setActiveIndex}
           catalogProgress={catalog}
+          favorites={{ isFavorite: fav.isFavorite, onToggleFavorite: fav.toggleFavorite, isLoading: fav.isLoading }}
         />
       )}
     </form>

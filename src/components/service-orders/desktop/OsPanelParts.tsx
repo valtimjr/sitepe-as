@@ -5,7 +5,7 @@ import QuantityStepper from '@/components/service-orders/QuantityStepper';
 import { usePartSearch, type DisplayPart } from '@/components/service-orders/usePartSearch';
 import { partKey, type PickedPart } from '@/components/service-orders/mergeParts';
 import type { PartsAction } from '@/components/service-orders/OsPartsSection';
-import { cn } from '@/lib/utils';
+import FavoriteSuggestionsList from '@/components/search/FavoriteSuggestionsList';
 
 interface OsPanelPartsProps {
   parts: PickedPart[];
@@ -15,15 +15,18 @@ interface OsPanelPartsProps {
 
 /** Peças do formulário no painel do computador: linhas com stepper e busca inline no catálogo. */
 const OsPanelParts: React.FC<OsPanelPartsProps> = ({ parts, dispatch, hasError }) => {
-  const search = usePartSearch();
-  const [active, setActive] = useState(0);
+  // Favoritos e sugestões só são buscados no primeiro foco
+  const [activated, setActivated] = useState(false);
+  const search = usePartSearch({ enabled: activated });
+  const [active, setActive] = useState(-1);
   const [open, setOpen] = useState(false);
   const boxRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const term = search.query.trim();
-  const results = term ? search.results.slice(0, 8) : [];
+  const results = term ? search.results.slice(0, 8) : search.suggestions;
 
-  useEffect(() => setActive(0), [search.query]);
+  // Com termo, Enter adiciona a 1ª opção; campo vazio só seleciona pelas setas
+  useEffect(() => setActive(term ? 0 : -1), [term]);
 
   useEffect(() => {
     const onDown = (e: MouseEvent) => {
@@ -58,7 +61,7 @@ const OsPanelParts: React.FC<OsPanelPartsProps> = ({ parts, dispatch, hasError }
     } else if (e.key === 'Enter' && !e.ctrlKey && !e.metaKey) {
       e.preventDefault();
       add(results[active]);
-    } else if (e.key === 'Escape' && open && term) {
+    } else if (e.key === 'Escape' && open && (term || results.length > 0)) {
       // Fecha só a lista, não o painel
       e.preventDefault();
       setOpen(false);
@@ -113,7 +116,10 @@ const OsPanelParts: React.FC<OsPanelPartsProps> = ({ parts, dispatch, hasError }
             search.setQuery(e.target.value);
             setOpen(true);
           }}
-          onFocus={() => setOpen(true)}
+          onFocus={() => {
+            setActivated(true);
+            setOpen(true);
+          }}
           onKeyDown={onKeyDown}
           placeholder="Adicionar peça: código ou descrição"
           aria-label="Adicionar peça: código ou descrição"
@@ -125,24 +131,23 @@ const OsPanelParts: React.FC<OsPanelPartsProps> = ({ parts, dispatch, hasError }
           <Loader2 className="absolute right-3 top-1/2 -translate-y-1/2 h-4 w-4 animate-spin text-muted-foreground" />
         )}
 
-        {open && term && (
-          <div className="absolute left-0 right-0 top-full z-30 mt-1 flat-card shadow-lg max-h-64 overflow-y-auto" role="listbox">
-            {results.map((part, i) => (
-              <button
-                key={`${part.id}-${part.codigo}`}
-                type="button"
-                role="option"
-                aria-selected={i === active}
-                className={cn('flex w-full flex-col px-3 py-2 text-left border-b last:border-0', i === active && 'bg-primary/5')}
-                onMouseEnter={() => setActive(i)}
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={() => add(part)}
-              >
-                <span className="text-sm font-semibold text-primary">{part.codigo || 'S/ Cód'}</span>
-                <span className="text-xs text-muted-foreground line-clamp-1">{part.name || part.descricao}</span>
-              </button>
-            ))}
-            {!search.isSearching && results.length === 0 && (
+        {open && activated && (
+          <div
+            className="absolute left-0 right-0 top-full z-30 mt-1 flat-card shadow-lg max-h-72 overflow-y-auto"
+            data-testid="os-panel-part-results"
+          >
+            {(results.length > 0 || !term) && (
+              <FavoriteSuggestionsList
+                items={results}
+                isLoading={!term && search.listsLoading}
+                activeIndex={active}
+                onActiveIndexChange={setActive}
+                onSelect={(part) => add(part)}
+                isFavorite={search.isFavorite}
+                onToggleFavorite={search.toggleFavorite}
+              />
+            )}
+            {term && !search.isSearching && results.length === 0 && (
               <button
                 type="button"
                 className="flex w-full items-center gap-2 px-3 py-2 text-left"

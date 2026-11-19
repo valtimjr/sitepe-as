@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
-import { Link2, Tag } from 'lucide-react';
+import { Link2, Star, Tag } from 'lucide-react';
+import { cn } from '@/lib/utils';
 import AddPartPopover from '@/components/AddPartPopover';
 import { ResponsivePopover, ResponsivePopoverContent, ResponsivePopoverTrigger } from '@/components/responsive/ResponsivePopover';
 import RelatedPartsList from './RelatedPartsList';
@@ -15,10 +16,13 @@ interface PartSearchCardProps {
   /** Busca por um termo (ex.: código de um relacionado). */
   onSearch: (term: string) => void;
   idPrefix?: string;
+  /** Estrela de favorito (só aparece quando informado). */
+  isFavorite?: boolean;
+  onToggleFavorite?: (part: Part) => void;
 }
 
 /** Card de peça da busca no celular: código · nome, descrição, tags, relacionados e "+". */
-const PartSearchCard: React.FC<PartSearchCardProps> = ({ part, company, onOpenDetails, onOpenTags, onSearch, idPrefix }) => {
+const PartSearchCard: React.FC<PartSearchCardProps> = ({ part, company, onOpenDetails, onOpenTags, onSearch, idPrefix, isFavorite, onToggleFavorite }) => {
   const [relatedOpen, setRelatedOpen] = useState(false);
   const hasTags = useMemo(() => parseTags(part.tags).length > 0, [part.tags]);
   const related = part.itens_relacionados || [];
@@ -93,7 +97,18 @@ const PartSearchCard: React.FC<PartSearchCardProps> = ({ part, company, onOpenDe
         )}
       </div>
 
-      <div onClick={e => e.stopPropagation()}>
+      <div className="flex items-center gap-1" onClick={e => e.stopPropagation()}>
+        {onToggleFavorite && (
+          <button
+            type="button"
+            className="h-11 w-9 flex items-center justify-center active:bg-muted"
+            onClick={() => onToggleFavorite(part)}
+            aria-label={isFavorite ? `Remover ${part.codigo} dos favoritos` : `Adicionar ${part.codigo} aos favoritos`}
+            aria-pressed={!!isFavorite}
+          >
+            <Star className={cn('h-4 w-4', isFavorite ? 'fill-amber-500 text-amber-500' : 'text-muted-foreground/40')} />
+          </button>
+        )}
         <AddPartPopover
           part={part}
           company={company}

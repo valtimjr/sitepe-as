@@ -58,6 +58,8 @@ interface ServiceOrderListDisplayProps {
   onExpandedChange?: (expanded: boolean) => void;
   /** Abre "Nova OS" com a hora de início igual à hora final desta. */
   onDuplicate?: () => void;
+  /** Destaque azul (tocado na barra do dia ou aberto na gaveta de edição). */
+  highlighted?: boolean;
 }
 
 type OsPart = PickedPart;
@@ -458,6 +460,7 @@ const ServiceOrderListDisplay: React.FC<ServiceOrderListDisplayProps> = ({
   expanded: expandedProp,
   onExpandedChange,
   onDuplicate,
+  highlighted = false,
 }) => {
   const { company } = useCompany();
   const [isAddingPart, setIsAddingPart] = useState(false);
@@ -513,10 +516,13 @@ const ServiceOrderListDisplay: React.FC<ServiceOrderListDisplayProps> = ({
     return (
       <div
         className={cn(
-          "relative bg-card rounded-lg border shadow-sm overflow-hidden",
+          "relative bg-card rounded-lg border shadow-sm overflow-hidden scroll-mt-48 transition-colors duration-300",
           isSelected && (isPercurso ? "ring-2 ring-red-300" : "ring-2 ring-blue-300"),
+          highlighted && "border-primary bg-primary/5",
         )}
         data-testid="os-card"
+        data-os-id={group.id}
+        data-highlighted={highlighted || undefined}
       >
         <div className={cn("absolute left-0 inset-y-0 w-1.5", isPercurso ? "bg-red-500" : "bg-blue-600")} aria-hidden="true" />
 
