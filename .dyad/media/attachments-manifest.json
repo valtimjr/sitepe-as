@@ -126,5 +126,21 @@
     "sizeBytes": 894246,
     "createdAt": "2026-11-18T21:55:43.128Z",
     "logicalName": "4.png"
+  },
+  {
+    "originalName": "pasted-image-2026-11-18T23-04-39-412Z.png",
+    "storedFileName": "fcc5a17f3f071747a3c0c4a17b9b8797539d636d59fd6e8ad2da2f215b1a8678.png",
+    "mimeType": "image/png",
+    "sizeBytes": 163569,
+    "createdAt": "2026-11-18T23:06:23.253Z",
+    "logicalName": "pasted-image-2026-11-18T23-04-39-412Z.png"
+  },
+  {
+    "originalName": "pasted-image-2026-11-18T23-08-34-835Z.png",
+    "storedFileName": "2596c9ef3a94a66dae649f78fd83929a4d55c470cbcc5a7634d3cf7fdaba323d.png",
+    "mimeType": "image/png",
+    "sizeBytes": 133510,
+    "createdAt": "2026-11-18T23:10:55.252Z",
+    "logicalName": "pasted-image-2026-11-18T23-08-34-835Z.png"
   }
 ]

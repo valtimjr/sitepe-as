@@ -9,11 +9,8 @@ import ServiceOrderListDisplay from '@/components/ServiceOrderListDisplay';
 import { Skeleton } from '@/components/ui/skeleton';
 import { getDailyServiceOrders, ServiceOrderData, saveDailyServiceOrder } from '@/services/partListService';
 import { Button } from '@/components/ui/button';
-import { Checkbox } from '@/components/ui/checkbox';
-import { Card, CardContent } from '@/components/ui/card';
-import { ClipboardList, ChevronLeft, ChevronRight, Calendar as CalendarIcon, AlertCircle, Trash2, Copy, Share2, FileDown, ArrowUpNarrowWide, ArrowDownWideNarrow, PlusCircle, GripVertical, Clock } from 'lucide-react';
+import { ClipboardList, AlertCircle, Clock, Plus } from 'lucide-react';
 import { format, addDays, subDays } from 'date-fns';
-import { ptBR } from 'date-fns/locale';
 import { showSuccess, showError } from '@/utils/toast';
 import { Sheet, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { useIsCompact } from '@/hooks/use-compact';
@@ -22,11 +19,11 @@ import { useHorizontalSwipe } from '@/hooks/useHorizontalSwipe';
 import { tap } from '@/lib/haptics';
 import ServiceOrderDayHeader from '@/components/service-orders/ServiceOrderDayHeader';
 import ServiceOrderShareSheet from '@/components/service-orders/ServiceOrderShareSheet';
+import ServiceOrdersDesktop, { type FormDefaults } from '@/components/service-orders/desktop/ServiceOrdersDesktop';
 import { useSession } from '@/components/SessionContextProvider';
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { lazyGenerateServiceOrderPdf } from '@/utils/pdfExportUtils';
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { cn, getOperationalDate, formatDuration, calculateOsAndPercursoTimes } from '@/lib/utils';
+import { cn, getOperationalDate } from '@/lib/utils';
 import { calculateDailyTimesAndGaps } from '@/services/shiftService';
 import {
   ExportEntry,
@@ -35,8 +32,6 @@ import {
   buildInvalidTimesMessage,
 } from '@/lib/serviceOrderExport';
 import { supabase } from '@/integrations/supabase/client';
-import { Calendar } from '@/components/ui/calendar';
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -48,9 +43,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 
-import { ServiceOrderCharts } from '@/components/ServiceOrderCharts';
 import { useCompany } from '@/context/CompanyContext';
-import { FileChartLine, Plus } from 'lucide-react';
 
 const ServiceOrderForm = lazy(() => import('@/components/ServiceOrderForm'));
 
@@ -82,7 +75,9 @@ const ServiceOrderList: React.FC = () => {
   const [invalidTimesDialog, setInvalidTimesDialog] = useState<{ title: string; lines: string[] } | null>(null);
   const [isShareOpen, setIsShareOpen] = useState(false);
   const [expandedIds, setExpandedIds] = useState<string[]>([]);
-  const [duplicateStartTime, setDuplicateStartTime] = useState<string | undefined>(undefined);
+  const [formDefaults, setFormDefaults] = useState<FormDefaults>({});
+  const [formKey, setFormKey] = useState(0);
+  const [pendingOpen, setPendingOpen] = useState<{ os?: ServiceOrderData; defaults?: FormDefaults } | null>(null);
   const [slideFrom, setSlideFrom] = useState<'left' | 'right' | null>(null);
   const [formDirty, setFormDirty] = useState(false);
   const [confirmDiscardForm, setConfirmDiscardForm] = useState(false);
@@ -236,11 +231,22 @@ const ServiceOrderList: React.FC = () => {
     setExpandedIds(prev => (expanded ? [...prev.filter(i => i !== id), id] : prev.filter(i => i !== id)));
   };
 
-  const handleOpenForm = (os?: ServiceOrderData, startTime?: string) => {
+  const openFormNow = (os?: ServiceOrderData, defaults?: FormDefaults) => {
     setEditingOs(os || null);
-    setDuplicateStartTime(startTime);
+    setFormDefaults(defaults || {});
     setFormDirty(false);
+    setFormKey(k => k + 1);
     setIsFormOpen(true);
+  };
+
+  /** Abre o formulário; trocando de OS com dados digitados, pede confirmação antes. */
+  const handleOpenForm = (os?: ServiceOrderData, defaults?: FormDefaults) => {
+    if (isFormOpen && formDirty) {
+      setPendingOpen({ os, defaults });
+      setConfirmDiscardForm(true);
+      return;
+    }
+    openFormNow(os, defaults);
   };
 
   /** Fecha o formulário; com dados digitados, pede confirmação antes. */
@@ -249,7 +255,7 @@ const ServiceOrderList: React.FC = () => {
     else setIsFormOpen(false);
   };
 
-  const handleSaveOS = async (updatedOs: ServiceOrderData) => {
+  const handleSaveOS = async (updatedOs: ServiceOrderData, opts?: { fromForm?: boolean }) => {
     // 1. Garantir que a OS atualizada tenha crachá se estiver sem
     const osWithBadge = {
       ...updatedOs,
@@ -270,11 +276,10 @@ const ServiceOrderList: React.FC = () => {
     try {
       await saveDailyServiceOrder(user?.id, dateStr, migratedList, company);
       setOsList(migratedList);
-      if (isFormOpen && isCompact) {
-        // Card novo ou acabado de editar abre sozinho
-        setExpanded(osWithBadge.id, true);
-      }
-      if (isFormOpen) {
+      if (opts?.fromForm) {
+        // Card novo ou acabado de editar abre sozinho (celular)
+        if (isCompact) setExpanded(osWithBadge.id, true);
+        setFormDirty(false);
         setIsFormOpen(false);
         showSuccess(editingOs ? 'OS atualizada!' : 'OS adicionada!');
       } else {
@@ -297,6 +302,10 @@ const ServiceOrderList: React.FC = () => {
       await saveDailyServiceOrder(user?.id, dateStr, migratedList, company);
       setOsList(migratedList);
       setSelectedOsIds(prev => prev.filter(item => item !== id));
+      if (isFormOpen && editingOs?.id === id) {
+        setFormDirty(false);
+        setIsFormOpen(false);
+      }
       showSuccess('OS removida.');
     } catch (error) {
       showError('Erro ao remover OS.');
@@ -418,11 +427,120 @@ const ServiceOrderList: React.FC = () => {
     showSuccess(isSelectedMode ? 'PDF com as OS selecionadas gerado com sucesso!' : 'PDF gerado com sucesso!');
   };
 
+  const formElement = (
+    <Suspense fallback={<div className={isCompact ? undefined : 'p-4'}><FormSkeleton /></div>}>
+      <ServiceOrderForm
+        key={formKey}
+        variant={isCompact ? 'sheet' : 'panel'}
+        initialStartTime={formDefaults.start}
+        initialEndTime={formDefaults.end}
+        initialData={editingOs}
+        onSave={(os) => handleSaveOS(os, { fromForm: true })}
+        onCancel={requestCloseForm}
+        existingOsList={osList}
+        selectedDate={selectedDate}
+        onDirtyChange={setFormDirty}
+      />
+    </Suspense>
+  );
+
+  const dialogs = (
+    <>
+      <ServiceOrderShareSheet
+        open={isShareOpen}
+        onOpenChange={setIsShareOpen}
+        dateLabel={format(selectedDate, 'dd/MM')}
+        selectedCount={selectedOsIds.length}
+        disabled={osList.length === 0}
+        onCopy={handleCopyList}
+        onWhatsApp={handleShareOnWhatsApp}
+        onPdf={handleExportPdf}
+        reportPath={isAdmin ? `/${company}/admin-report` : undefined}
+      />
+
+      <AlertDialog
+        open={confirmDiscardForm}
+        onOpenChange={(open) => {
+          setConfirmDiscardForm(open);
+          if (!open) setPendingOpen(null);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Descartar alterações?</AlertDialogTitle>
+            <AlertDialogDescription>Os dados digitados nesta OS serão perdidos.</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Continuar editando</AlertDialogCancel>
+            <AlertDialogAction
+              className="bg-red-600 hover:bg-red-700"
+              onClick={() => {
+                setFormDirty(false);
+                if (pendingOpen) openFormNow(pendingOpen.os, pendingOpen.defaults);
+                else setIsFormOpen(false);
+                setPendingOpen(null);
+              }}
+            >
+              Descartar
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      <AlertDialog open={!!invalidTimesDialog} onOpenChange={(open) => { if (!open) setInvalidTimesDialog(null); }}>
+        <AlertDialogContent data-testid="invalid-times-dialog">
+          <AlertDialogHeader>
+            <AlertDialogTitle>{invalidTimesDialog?.title}</AlertDialogTitle>
+            <AlertDialogDescription asChild>
+              <div className="whitespace-pre-line text-sm text-muted-foreground">
+                {invalidTimesDialog?.lines.join('\n')}
+              </div>
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogAction onClick={() => setInvalidTimesDialog(null)}>Entendi</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </>
+  );
+
+  if (!isCompact) {
+    return (
+      <div className="min-h-screen bg-background text-foreground">
+        <ServiceOrdersDesktop
+          hasSession={!!session}
+          selectedDate={selectedDate}
+          isToday={isToday}
+          onPrev={() => setSelectedDate(prev => subDays(prev, 1))}
+          onNext={() => setSelectedDate(prev => addDays(prev, 1))}
+          onToday={() => setSelectedDate(getOperationalDate(new Date()))}
+          onDateChange={handleDateChange}
+          osList={osList}
+          sortedOsList={sortedOsList}
+          dailyTimes={dailyTimes}
+          isLoading={isLoading}
+          sortDirection={sortDirection}
+          onToggleSort={() => setSortDirection(prev => (prev === 'asc' ? 'desc' : 'asc'))}
+          selectedIds={selectedOsIds}
+          onToggleSelect={handleToggleSelect}
+          onSelectAll={handleToggleSelectAll}
+          onShare={() => setIsShareOpen(true)}
+          formOpen={isFormOpen}
+          editingOsId={editingOs?.id ?? null}
+          onOpenForm={handleOpenForm}
+          onRequestCloseForm={requestCloseForm}
+          formElement={formElement}
+          onSaveOs={handleSaveOS}
+          onDeleteOs={handleDeleteOS}
+        />
+        {dialogs}
+        <MadeWithDyad />
+      </div>
+    );
+  }
   return (
     <div className="min-h-screen p-4 bg-background text-foreground max-w-5xl mx-auto w-full bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-primary/5 via-background to-background">
-      
-      {isCompact ? (
-        <>
       <ServiceOrderDayHeader
         selectedDate={selectedDate}
         isToday={isToday}
@@ -494,7 +612,7 @@ const ServiceOrderList: React.FC = () => {
                   expanded={expandedIds.includes(os.id)}
                   onExpandedChange={(value) => setExpanded(os.id, value)}
                   onEdit={() => handleOpenForm(os)}
-                  onDuplicate={() => handleOpenForm(undefined, os.hora_final)}
+                  onDuplicate={() => handleOpenForm(undefined, { start: os.hora_final })}
                   onDelete={() => handleDeleteOS(os.id)}
                   onSave={handleSaveOS}
                   isSelected={selectedOsIds.includes(os.id)}
@@ -518,338 +636,22 @@ const ServiceOrderList: React.FC = () => {
         </Button>
       )}
 
-      <ServiceOrderShareSheet
-        open={isShareOpen}
-        onOpenChange={setIsShareOpen}
-        dateLabel={format(selectedDate, 'dd/MM')}
-        selectedCount={selectedOsIds.length}
-        disabled={osList.length === 0}
-        onCopy={handleCopyList}
-        onWhatsApp={handleShareOnWhatsApp}
-        onPdf={handleExportPdf}
-        reportPath={isAdmin ? `/${company}/admin-report` : undefined}
-      />
-
-        </>
-      ) : (
-        <>
-      {/* Title */}
-      <div className="flex items-center gap-3 mt-4 mb-6">
-        <span className="icon-tile h-12 w-12">
-          <ClipboardList className="h-6 w-6" />
-        </span>
-        <div>
-          <h1 className="page-title">Ordens de Serviço</h1>
-          <p className="page-summary">
-            {osList.length} OS em {format(selectedDate, "dd 'de' MMMM", { locale: ptBR })} · {formatDuration(dailyTimes.osMinutes)} em OS
-          </p>
-        </div>
-      </div>
-
-      {/* Date Navigation */}
-      {session && (
-        <div className="flex items-center justify-center gap-4 mb-8">
-          <Button variant="outline" size="icon" onClick={() => setSelectedDate(subDays(selectedDate, 1))}>
-            <ChevronLeft className="h-4 w-4" />
-          </Button>
-          
-          <Popover>
-            <PopoverTrigger asChild>
-              <Button variant="outline" className="min-w-[200px] justify-center">
-                <CalendarIcon className="mr-2 h-4 w-4" />
-                <span className="font-semibold">
-                  {format(selectedDate, "dd 'de' MMMM", { locale: ptBR })}
-                </span>
-              </Button>
-            </PopoverTrigger>
-            <PopoverContent className="w-auto p-0" align="center">
-              <Calendar
-                mode="single"
-                selected={selectedDate}
-                onSelect={handleDateChange}
-                locale={ptBR}
-                initialFocus
-              />
-            </PopoverContent>
-          </Popover>
-
-          <Button variant="outline" size="icon" onClick={() => setSelectedDate(addDays(selectedDate, 1))}>
-            <ChevronRight className="h-4 w-4" />
-          </Button>
-        </div>
-      )}
-
-      {isAdmin && (
-        <div className="flex justify-center mb-6">
-          <Link to={`/${company}/admin-report`} className="w-full">
-            <Button
-              variant="outline"
-              className="w-full text-primary border-primary/20 hover:bg-primary/5"
-            >
-              <FileChartLine className="mr-2 h-4 w-4" />
-              Relatório Geral
-            </Button>
-          </Link>
-        </div>
-      )}
-
-      {!session && (
-
-        <Alert variant="default" className="bg-amber-50 border-amber-200 dark:bg-amber-950/20 mb-6">
-          <AlertCircle className="h-4 w-4 text-amber-600" />
-          <AlertTitle>Modo Visitante</AlertTitle>
-          <AlertDescription>
-            Você não está logado. Suas ordens serão salvas apenas neste dispositivo. 
-            <Link to="/login" className="font-bold underline ml-1 text-primary">Faça login</Link> para salvar na nuvem.
-          </AlertDescription>
-        </Alert>
-      )}
-
-      {/* Main Header & Actions */}
-      <div className="space-y-4">
-        
-        <Button
-          className="w-full bg-primary hover:bg-primary/90 text-primary-foreground h-11 text-base font-medium"
-          onClick={() => handleOpenForm()}
-        >
-          <PlusCircle className="mr-2 h-5 w-5" /> Iniciar Nova OS
-        </Button>
-
-        <div className="flex flex-wrap items-center justify-end gap-2">
-           <ServiceOrderCharts osList={osList} currentDate={selectedDate} />
-
-           <Button
-             variant="outline"
-             className="text-primary border-primary/20 hover:bg-primary/5 w-10 h-10 p-0 md:w-auto md:h-10 md:px-4 relative"
-             onClick={handleCopyList}
-             disabled={osList.length === 0}
-           >
-             <Copy className="h-4 w-4 md:mr-2" />
-             <span className="hidden md:inline">
-               {selectedOsIds.length > 0 ? `Copiar Selecionadas (${selectedOsIds.length})` : 'Copiar Lista'}
-             </span>
-             {selectedOsIds.length > 0 && (
-               <span className="md:hidden text-[10px] font-bold absolute top-0 right-0 bg-primary text-primary-foreground rounded-full px-1 min-w-[16px] h-[16px] flex items-center justify-center translate-x-1/3 -translate-y-1/3 shadow">
-                 {selectedOsIds.length}
-               </span>
-             )}
-           </Button>
-
-           <div className="relative">
-             <Button
-               className="bg-white hover:bg-gray-50 rounded-full w-10 h-10 p-0 border shadow-sm"
-               onClick={handleShareOnWhatsApp}
-               disabled={osList.length === 0}
-               title={selectedOsIds.length > 0 ? "Compartilhar selecionadas no WhatsApp" : "Compartilhar lista no WhatsApp"}
-             >
-                <img src="/icons/whatsapp.png" alt="WhatsApp" className="h-10 w-10" />
-             </Button>
-             {selectedOsIds.length > 0 && (
-               <span className="text-[10px] font-bold absolute top-0 right-0 bg-green-500 text-white rounded-full px-1 min-w-[16px] h-[16px] flex items-center justify-center translate-x-1/3 -translate-y-1/3 shadow">
-                 {selectedOsIds.length}
-               </span>
-             )}
-           </div>
-
-           <Button
-             className="bg-primary hover:bg-primary/90 text-primary-foreground w-10 h-10 p-0 md:w-auto md:h-10 md:px-4 relative"
-             aria-label="Exportar PDF"
-             onClick={handleExportPdf}
-             disabled={osList.length === 0}
-           >
-             <FileDown className="h-4 w-4 md:mr-2" />
-             <span className="hidden md:inline">
-               {selectedOsIds.length > 0 ? `Exportar Selecionadas (${selectedOsIds.length})` : 'Exportar PDF'}
-             </span>
-             {selectedOsIds.length > 0 && (
-               <span className="md:hidden text-[10px] font-bold absolute top-0 right-0 bg-primary-foreground text-primary rounded-full px-1 min-w-[16px] h-[16px] flex items-center justify-center translate-x-1/3 -translate-y-1/3 shadow">
-                 {selectedOsIds.length}
-               </span>
-             )}
-           </Button>
-        </div>
-      </div>
-
-      {/* Resumo Diário Cards */}
-      {(osList.length > 0 || dailyTimes.waitingMinutes > 0) && (
-        <div className="mt-6 grid grid-cols-2 sm:grid-cols-4 gap-3">
-          <div className="bg-blue-50/50 dark:bg-blue-950/10 border border-blue-100/50 rounded-xl p-3 text-center shadow-sm">
-            <span className="text-[10px] sm:text-xs text-muted-foreground uppercase tracking-wider font-bold">Horas em OS</span>
-            <p className="text-lg sm:text-2xl font-extrabold text-blue-600 dark:text-blue-400 mt-1">
-              {formatDuration(dailyTimes.osMinutes)}
-            </p>
-          </div>
-          <div className="bg-red-50/50 dark:bg-red-950/10 border border-red-100/50 rounded-xl p-3 text-center shadow-sm">
-            <span className="text-[10px] sm:text-xs text-muted-foreground uppercase tracking-wider font-bold">Tempo de Percurso</span>
-            <p className="text-lg sm:text-2xl font-extrabold text-red-600 dark:text-red-400 mt-1">
-              {formatDuration(dailyTimes.percursoMinutes)}
-            </p>
-          </div>
-          <div className="bg-green-50/50 dark:bg-green-950/10 border border-green-100/50 rounded-xl p-3 text-center shadow-sm">
-            <span className="text-[10px] sm:text-xs text-muted-foreground uppercase tracking-wider font-bold">Aguardando Serviço</span>
-            <p className="text-lg sm:text-2xl font-extrabold text-green-600 dark:text-green-400 mt-1">
-              {formatDuration(dailyTimes.waitingMinutes)}
-            </p>
-          </div>
-          <div className="bg-slate-50 dark:bg-slate-900/40 border border-slate-200 dark:border-slate-800 rounded-xl p-3 text-center shadow-sm">
-            <span className="text-[10px] sm:text-xs text-muted-foreground uppercase tracking-wider font-bold">Total do dia</span>
-            <p className="text-lg sm:text-2xl font-extrabold text-slate-800 dark:text-slate-200 mt-1">
-              {formatDuration(dailyTimes.totalMinutes)}
-            </p>
-          </div>
-        </div>
-      )}
-
-      {/* List Header Row (Desktop visible) */}
-      <div className="mt-8 mb-2 px-4 hidden md:grid grid-cols-[auto_1fr_auto_auto] gap-4 text-sm text-muted-foreground font-medium items-center">
-         <div className="flex items-center gap-4">
-            <GripVertical className="h-4 w-4 opacity-50 text-transparent" />
-            {sortedOsList.length > 0 && (
-              <Checkbox
-                checked={sortedOsList.length > 0 && sortedOsList.every(os => selectedOsIds.includes(os.id))}
-                onCheckedChange={handleToggleSelectAll}
-                className="h-5 w-5 rounded border-blue-200"
-                aria-label="Selecionar todas as OS"
-              />
-            )}
-            <div
-              className="flex items-center gap-2 cursor-pointer hover:text-foreground transition-colors group"
-              onClick={() => setSortDirection(prev => prev === 'asc' ? 'desc' : 'asc')}
-              title="Ordenar por horário"
-            >
-               <Clock className="h-4 w-4 group-hover:text-primary transition-colors" />
-               {sortDirection === 'asc' ? (
-                 <ArrowUpNarrowWide className="h-4 w-4 text-primary" />
-               ) : (
-                 <ArrowDownWideNarrow className="h-4 w-4 text-primary" />
-               )}
-            </div>
-         </div>
-         <div>
-           {selectedOsIds.length > 0 && (
-             <span className="text-xs font-semibold text-blue-600 bg-blue-50 dark:bg-blue-950/40 px-2 py-0.5 rounded border border-blue-100">
-               {selectedOsIds.length} selecionada(s) para exportação
-             </span>
-           )}
-         </div>
-         <div className="text-center w-16">Qtd</div>
-         <div className="text-right w-20">Opções</div>
-      </div>
-
-      <div className="border-t border-border/50 md:hidden mb-4"></div>
-
-      {isLoading ? (
-        <div className="space-y-3 mt-2" aria-label="Carregando ordens" data-testid="os-list-skeleton">
-          {[0, 1, 2].map(i => (
-            <Skeleton key={i} className="h-24 w-full rounded-none" />
-          ))}
-        </div>
-      ) : sortedOsList.length === 0 ? (
-        <Card className="border-dashed py-16 mt-4">
-          <CardContent className="flex flex-col items-center text-muted-foreground">
-            <ClipboardList className="h-12 w-12 mb-4 opacity-20" />
-            <p>Nenhuma ordem de serviço para esta data.</p>
-          </CardContent>
-        </Card>
-      ) : (
-        <div className="space-y-6 mt-2">
-          {/* Mobile Select All Bar */}
-          {sortedOsList.length > 0 && (
-            <div className="flex items-center gap-3 px-4 py-3 bg-blue-50/40 border border-blue-100/50 rounded-sm md:hidden mb-4">
-              <Checkbox
-                checked={sortedOsList.every(os => selectedOsIds.includes(os.id))}
-                onCheckedChange={handleToggleSelectAll}
-                id="mobile-select-all"
-                className="h-5 w-5 rounded border-blue-200"
-              />
-              <label htmlFor="mobile-select-all" className="text-xs font-semibold text-blue-700 cursor-pointer select-none">
-                Selecionar todas as OS ({selectedOsIds.length} selecionadas)
-              </label>
-            </div>
-          )}
-
-          {sortedOsList.map(os => (
-            <ServiceOrderListDisplay
-              key={os.id}
-              group={os}
-              onEdit={() => handleOpenForm(os)}
-              onDelete={() => handleDeleteOS(os.id)}
-              onSave={handleSaveOS}
-              isSelected={selectedOsIds.includes(os.id)}
-              onSelectChange={() => handleToggleSelect(os.id)}
-            />
-          ))}
-        </div>
-      )}
-
-        </>
-      )}
-
       <Sheet open={isFormOpen} onOpenChange={(open) => (open ? setIsFormOpen(true) : requestCloseForm())}>
         <ResponsiveSheetContent
           side="right"
           className="w-full sm:max-w-lg overflow-y-auto"
-          onOpenAutoFocus={isCompact ? (e) => e.preventDefault() : undefined}
+          onOpenAutoFocus={(e) => e.preventDefault()}
           data-testid="os-form-sheet"
         >
-          <SheetHeader className={cn(isCompact && "text-left")}>
+          <SheetHeader className="text-left">
             <SheetTitle>{editingOs ? 'Editar Ordem de Serviço' : 'Nova Ordem de Serviço'}</SheetTitle>
           </SheetHeader>
-          <div className={isCompact ? "pt-4" : "py-6"}>
-            {/* O conteúdo da gaveta só é montado aberto; o formulário é baixado na 1ª abertura. */}
-            <Suspense fallback={<FormSkeleton />}>
-              <ServiceOrderForm
-                initialStartTime={duplicateStartTime}
-                initialData={editingOs}
-                onSave={handleSaveOS}
-                onCancel={requestCloseForm}
-                existingOsList={osList}
-                selectedDate={selectedDate}
-                onDirtyChange={setFormDirty}
-              />
-            </Suspense>
-          </div>
+          {/* O conteúdo da gaveta só é montado aberto; o formulário é baixado na 1ª abertura. */}
+          <div className="pt-4">{formElement}</div>
         </ResponsiveSheetContent>
       </Sheet>
 
-      <AlertDialog open={confirmDiscardForm} onOpenChange={setConfirmDiscardForm}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Descartar alterações?</AlertDialogTitle>
-            <AlertDialogDescription>Os dados digitados nesta OS serão perdidos.</AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Continuar editando</AlertDialogCancel>
-            <AlertDialogAction
-              className="bg-red-600 hover:bg-red-700"
-              onClick={() => {
-                setFormDirty(false);
-                setIsFormOpen(false);
-              }}
-            >
-              Descartar
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
-
-      <AlertDialog open={!!invalidTimesDialog} onOpenChange={(open) => { if (!open) setInvalidTimesDialog(null); }}>
-        <AlertDialogContent data-testid="invalid-times-dialog">
-          <AlertDialogHeader>
-            <AlertDialogTitle>{invalidTimesDialog?.title}</AlertDialogTitle>
-            <AlertDialogDescription asChild>
-              <div className="whitespace-pre-line text-sm text-muted-foreground">
-                {invalidTimesDialog?.lines.join('\n')}
-              </div>
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogAction onClick={() => setInvalidTimesDialog(null)}>Entendi</AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
-      
-      {!isCompact && <MadeWithDyad />}
+      {dialogs}
     </div>
   );
 };

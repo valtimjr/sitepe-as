@@ -191,12 +191,12 @@ test.describe('Ordens de Serviço no celular', () => {
 test.describe('Ordens de Serviço na web', () => {
   test.use({ viewport: { width: 1280, height: 800 } });
 
-  test('mantém o layout atual', async ({ page }) => {
+  test('usa o layout de computador', async ({ page }) => {
     await dismissNotices(page);
     await page.goto('/usina_vale/service-orders');
-    await expect(page.getByRole('button', { name: /Iniciar Nova OS/i })).toBeVisible({ timeout: 15000 });
-    await expect(page.getByRole('button', { name: /Copiar Lista/i })).toBeVisible();
-    await expect(page.getByRole('button', { name: /Exportar PDF/i })).toBeVisible();
+    await expect(page.getByTestId('os-desktop')).toBeVisible({ timeout: 15000 });
+    await expect(page.getByTestId('os-new-button')).toBeVisible();
+    await expect(page.getByTestId('os-day-timeline')).toBeVisible();
     await expect(page.getByTestId('os-day-header')).toHaveCount(0);
     await expect(page.getByTestId('os-fab')).toHaveCount(0);
   });

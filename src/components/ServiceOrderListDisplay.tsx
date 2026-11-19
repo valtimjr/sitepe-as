@@ -67,7 +67,7 @@ interface RelatedItem {
   description: string;
 }
 
-const useRelatedItems = (code: string, company: string) => {
+export const useRelatedItems = (code: string, company: string) => {
   const [relatedItems, setRelatedItems] = useState<RelatedItem[]>([]);
 
   useEffect(() => {
@@ -117,7 +117,7 @@ const useRelatedItems = (code: string, company: string) => {
   return relatedItems;
 };
 
-const RelatedItemsPopover: React.FC<{ items: RelatedItem[]; large?: boolean }> = ({ items, large }) => {
+export const RelatedItemsPopover: React.FC<{ items: RelatedItem[]; large?: boolean }> = ({ items, large }) => {
   if (items.length === 0) return null;
   return (
     <ResponsivePopover>
