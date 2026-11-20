@@ -55,7 +55,8 @@ const DayCard: React.FC<Props> = ({ day, apontamento, isToday, canQuickFill, isS
   return (
     <li
       className={cn(
-        'flex min-h-[56px] items-stretch overflow-hidden rounded-lg border bg-card',
+        // Espaço do cabeçalho fixo ao rolar até o dia (não fica escondido atrás dele)
+        'flex min-h-[56px] scroll-mt-64 items-stretch overflow-hidden rounded-lg border bg-card',
         isWeekend && 'bg-muted/40',
         isToday && 'border-l-4 border-primary',
       )}

@@ -40,7 +40,8 @@ const MobileTimesheet: React.FC<Props> = ({ currentDate, onPrev, onNext, onToday
   const subtitle = [t.employeeHeader.replace(' - ', ' · '), t.userShift?.name].filter(Boolean).join(' · ');
 
   return (
-    <div className="min-h-screen overflow-x-hidden bg-background px-4 pb-6 text-foreground">
+    // overflow-x-clip (e não hidden): hidden cria uma rolagem interna que prende o cabeçalho fixo sobre os primeiros dias
+    <div className="min-h-screen overflow-x-clip bg-background px-4 pb-6 text-foreground">
       <div
         className="sticky z-30 -mx-4 mb-3 space-y-2 border-b bg-background/95 px-4 pb-2 pt-2 backdrop-blur transition-[top] duration-300 ease-out supports-[backdrop-filter]:bg-background/80"
         style={{ top: appHeaderHidden ? 'env(safe-area-inset-top)' : 'calc(env(safe-area-inset-top) + 3.5rem)' }}

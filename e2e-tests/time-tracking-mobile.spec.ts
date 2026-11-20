@@ -98,6 +98,21 @@ test.describe('Apontamento de Horas no celular', () => {
     expect(overflow).toBeLessThanOrEqual(0);
   });
 
+  test('o cabeçalho fixo não cobre os dias', async ({ page }) => {
+    const header = page.getByTestId('timesheet-header');
+    const today = page.locator('[data-testid="day-card"][data-today]');
+    await expect(today).toBeVisible();
+    const headerBottom = async () => (await header.boundingBox())!.y + (await header.boundingBox())!.height;
+
+    // HOJE aparece abaixo do cabeçalho ao abrir
+    await expect.poll(async () => (await today.boundingBox())!.y >= (await headerBottom()) - 1).toBe(true);
+
+    // No topo da página, o dia 1 fica inteiro abaixo do cabeçalho
+    await page.evaluate(() => window.scrollTo(0, 0));
+    const first = card(page, '2026-11-01');
+    await expect.poll(async () => (await first.boundingBox())!.y >= (await headerBottom()) - 1).toBe(true);
+  });
+
   test('edita um dia e salva com um único pedido', async ({ page }) => {
     await expect(card(page, '2026-11-10')).toContainText('Toque para preencher');
     await openDay(page, '2026-11-10');
