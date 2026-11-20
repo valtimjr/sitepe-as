@@ -158,12 +158,9 @@ const Index = () => {
 
   return (
     <div className="page-shell max-w-5xl">
-      <div className="mb-6 flex items-center gap-4">
-        <img src={branding.logo} alt="" className="h-12 w-auto object-contain" />
-        <div>
-          <h1 className="page-title">Início</h1>
-          <p className="page-summary">{branding.name}</p>
-        </div>
+      <div className="mb-6 flex items-center">
+        <img src={branding.logo} alt={branding.name} className="h-12 w-auto object-contain" />
+        <h1 className="sr-only">Início</h1>
       </div>
 
       {!summary ? (
