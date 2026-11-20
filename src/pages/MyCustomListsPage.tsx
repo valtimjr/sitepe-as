@@ -71,7 +71,7 @@ const MyCustomListsPage: React.FC = () => {
   }
 
   return (
-    <div className="page-shell max-w-4xl">
+    <div className="page-shell max-w-4xl animate-content-in">
       <div className="flex items-center gap-3 mb-6">
         <span className="icon-tile h-12 w-12">
           <ListIcon className="h-6 w-6" />

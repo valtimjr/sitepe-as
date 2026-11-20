@@ -441,7 +441,7 @@ export const ListCarousel: React.FC<ListCarouselProps> = ({
               className="h-7 text-xs font-bold gap-1.5 rounded-none shadow-none"
               data-testid="list-column-new"
             >
-              <Plus className="h-3.5 w-3.5" />
+              <Plus className="icon-spin h-3.5 w-3.5" />
               Nova Lista
             </Button>
           )}
@@ -476,8 +476,8 @@ export const ListCarousel: React.FC<ListCarouselProps> = ({
                     data-testid="list-column-card"
                     data-active={isActive || undefined}
                     className={cn(
-                      'relative flex items-center gap-2 border bg-card py-2.5 pl-1 pr-1.5 cursor-pointer transition-colors rounded-none',
-                      isActive ? 'border-primary/60 bg-primary/5 shadow-sm' : 'border-border/80 hover:bg-muted/40',
+                      'relative flex items-center gap-2 border bg-card py-2.5 pl-1 pr-1.5 cursor-pointer rounded-none',
+                      isActive ? 'border-primary/60 bg-primary/5 shadow-sm transition-colors' : 'card-interactive border-border/80 hover:bg-muted/40',
                     )}
                   >
                     <DragHandle className="h-8 w-6" label={`Arrastar ${list.name}`} />
@@ -549,7 +549,7 @@ export const ListCarousel: React.FC<ListCarouselProps> = ({
                 onClick={openCreate}
                 className="h-7 text-xs font-bold gap-1.5 rounded-none shadow-none bg-primary text-primary-foreground hover:bg-primary/90"
               >
-                <Plus className="h-3.5 w-3.5" />
+                <Plus className="icon-spin h-3.5 w-3.5" />
                 Nova Lista
               </Button>
 
@@ -625,7 +625,7 @@ export const ListCarousel: React.FC<ListCarouselProps> = ({
                     "relative shrink-0 aspect-[4/3] p-3.5 flex flex-col justify-between border select-none transition-[border-color,background-color,opacity,transform,box-shadow] duration-200 rounded-none bg-card text-card-foreground",
                     isActive 
                       ? "border-primary/60 bg-primary/5 dark:bg-primary/10 scale-[1.02] shadow-sm z-10" 
-                      : "border-border/80 hover:border-border/100 hover:bg-accent/10 opacity-85 hover:opacity-100"
+                      : "card-interactive border-border/80 hover:bg-accent/10 opacity-85 hover:opacity-100"
                   )}
                 >
                   {/* Top Row: Icon, Title & Options */}

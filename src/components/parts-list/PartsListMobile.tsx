@@ -1,3 +1,4 @@
+import { animateRemoval } from '@/lib/motion';
 import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Package, Plus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -134,9 +135,10 @@ const PartsListMobile: React.FC<PartsListMobileProps> = ({
 
   const confirmRemove = () => {
     if (!pendingRemove) return;
-    onItemsChange(itemsRef.current.filter((i) => i.id !== pendingRemove.id));
-    if (editingItem?.id === pendingRemove.id) setEditingItem(null);
+    const id = pendingRemove.id;
+    if (editingItem?.id === id) setEditingItem(null);
     setPendingRemove(null);
+    animateRemoval(id, () => onItemsChange(itemsRef.current.filter((i) => i.id !== id)));
   };
 
   const handleEdit = useCallback((item: SimplePartItem) => {
@@ -310,7 +312,7 @@ const PartsListMobile: React.FC<PartsListMobileProps> = ({
           aria-label="Adicionar peças"
           data-testid="parts-list-fab"
         >
-          <Plus className="h-7 w-7" />
+          <Plus className="icon-spin h-7 w-7" />
         </Button>
       )}
 

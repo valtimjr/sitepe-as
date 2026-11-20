@@ -16,6 +16,7 @@ import HomeMenuRow from '@/components/home/HomeMenuRow';
 import RecentSearchesList from '@/components/part-search/RecentSearchesList';
 import ListIcon from '@/components/list-icon/ListIcon';
 import ListCover from '@/components/list-cover/ListCover';
+import Stagger from '@/components/motion/Stagger';
 import { isVisibleMenuItem } from '@/components/mobile/MobileListBrowser';
 import { getOperationalDate } from '@/lib/utils';
 import { summarizeMonth, formatDuration as formatHours } from '@/lib/timesheet';
@@ -143,7 +144,7 @@ const Index = () => {
           <img src={branding.logo} alt={branding.name} className="h-16 w-auto object-contain opacity-90" />
         </h1>
         <HomeOsTodayCard size="sm" className="mb-3 w-full max-w-xl" />
-        <nav className="flex flex-col gap-2 w-full max-w-xl" aria-label="Menu inicial" data-testid="home-menu">
+        <nav className="stagger flex flex-col gap-2 w-full max-w-xl" aria-label="Menu inicial" data-testid="home-menu">
           {homeItems.map(item => (
             <HomeMenuRow key={item.key} to={item.to} external={item.external} img={item.img} icon={item.icon} title={item.title} />
           ))}
@@ -168,14 +169,14 @@ const Index = () => {
       {!summary ? (
         <HomeSkeleton />
       ) : (
-        <div className="space-y-6">
+        <Stagger className="space-y-6">
           <HomeSearch company={company} onSearch={goToSearch} />
 
           <HomeOsTodayCard size="md" />
 
           <section>
             <span className="section-label mb-2 block">Atalhos</span>
-            <nav className="grid grid-cols-2 gap-3" aria-label="Menu inicial" data-testid="home-menu">
+            <nav className="stagger grid grid-cols-2 gap-3" aria-label="Menu inicial" data-testid="home-menu">
               {homeItems.map(item => (
                 <HomeMenuRow
                   key={item.key}
@@ -220,9 +221,9 @@ const Index = () => {
                   )}
                   <Link
                     to={`/${company}/parts-list`}
-                    className="flex items-center justify-end gap-1 border-t px-4 py-2.5 text-sm font-semibold text-primary hover:bg-primary/5"
+                    className="group flex items-center justify-end gap-1 border-t px-4 py-2.5 text-sm font-semibold text-primary transition-colors hover:bg-primary/5"
                   >
-                    Abrir lista <ArrowRight className="h-4 w-4" />
+                    Abrir lista <ArrowRight className="icon-nudge h-4 w-4" />
                   </Link>
                 </div>
               ) : (
@@ -241,7 +242,7 @@ const Index = () => {
               />
             </section>
           </div>
-        </div>
+        </Stagger>
       )}
     </div>
   );

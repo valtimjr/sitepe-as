@@ -14,6 +14,7 @@ import { collectExpandableIds, countLists } from '@/lib/menuTree';
 import { cn } from '@/lib/utils';
 import CatalogHeader from '@/components/catalog/CatalogHeader';
 import CatalogCategoryCard from '@/components/catalog/CatalogCategoryCard';
+import Stagger from '@/components/motion/Stagger';
 
 const CustomMenuOverview: React.FC = () => {
   const { company, branding } = useCompany();
@@ -94,7 +95,7 @@ const CustomMenuOverview: React.FC = () => {
             <p>Nenhuma lista ou categoria configurada para esta empresa.</p>
           </div>
         ) : (
-          <div className={cn(isCompact ? 'space-y-2.5' : 'grid gap-3 md:grid-cols-2 items-start')}>
+          <Stagger once className={cn('animate-content-in', isCompact ? 'space-y-2.5' : 'grid gap-3 md:grid-cols-2 items-start')}>
             {menuHierarchy.map(item => (
               <CatalogCategoryCard
                 key={item.id}
@@ -105,7 +106,7 @@ const CustomMenuOverview: React.FC = () => {
                 onToggle={handleToggle}
               />
             ))}
-          </div>
+          </Stagger>
         )}
       </div>
       {!isCompact && (

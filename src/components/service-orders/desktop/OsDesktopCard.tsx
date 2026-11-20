@@ -132,7 +132,8 @@ const OsDesktopCard: React.FC<OsDesktopCardProps> = ({
   return (
     <div
       className={cn(
-        'flat-card relative flex scroll-mt-24 transition-colors',
+        'flat-card relative flex scroll-mt-24',
+        expanded ? 'transition-colors' : 'card-interactive',
         isSelected && 'bg-primary/5',
         highlighted && 'outline outline-2 outline-primary -outline-offset-1',
       )}

@@ -5,6 +5,8 @@ import { SortableTableBody } from '@/components/sortable/SortableList';
 import type { SimplePartItem } from '@/services/partListService';
 import type { RelatedPart } from '@/types/supabase';
 import PartsListMobileRow from './PartsListMobileRow';
+import { useAnimateOnce } from '@/hooks/use-animate-once';
+import { cn } from '@/lib/utils';
 
 interface PartsListTableProps {
   items: SimplePartItem[];
@@ -39,6 +41,8 @@ const PartsListTable: React.FC<PartsListTableProps> = ({
   const dragEnabled = !groups;
   const isDesktop = variant === 'desktop';
   const colCount = isDesktop ? 6 : 4;
+  // Cascata só no primeiro carregamento; só opacidade (o @dnd-kit controla o transform das linhas)
+  const animateIn = useAnimateOnce(items.length > 0);
 
   const renderRow = (item: SimplePartItem) => (
     <PartsListMobileRow
@@ -114,11 +118,11 @@ const PartsListTable: React.FC<PartsListTableProps> = ({
         </TableRow>
       </TableHeader>
       {dragEnabled ? (
-        <SortableTableBody ids={items.map((i) => i.id)} onReorder={onReorder} renderOverlay={renderOverlay}>
+        <SortableTableBody ids={items.map((i) => i.id)} onReorder={onReorder} renderOverlay={renderOverlay} className={cn(animateIn && 'stagger-fade')}>
           {items.map(renderRow)}
         </SortableTableBody>
       ) : (
-        <TableBody>{renderGroups()}</TableBody>
+        <TableBody className={cn(animateIn && 'stagger-fade')}>{renderGroups()}</TableBody>
       )}
     </Table>
   );
@@ -127,7 +131,7 @@ const PartsListTable: React.FC<PartsListTableProps> = ({
 
   const units = items.reduce((sum, i) => sum + (Number(i.quantidade) || 0), 0);
   return (
-    <div className="flat-card">
+    <div className="flat-card animate-content-in">
       {table}
       <div className="flex flex-wrap items-center justify-between gap-2 border-t bg-muted/30 px-3 py-2 text-xs text-muted-foreground" data-testid="parts-list-footer">
         <span className="font-semibold text-foreground/80">

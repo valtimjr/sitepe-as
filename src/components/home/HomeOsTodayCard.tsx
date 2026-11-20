@@ -37,7 +37,7 @@ const HomeOsTodayCard: React.FC<HomeOsTodayCardProps> = ({ size = 'md', classNam
 
   return (
     <section
-      className={cn('flat-card cursor-pointer px-4 py-3 transition-colors hover:bg-muted/30', className)}
+      className={cn('group/card flat-card card-interactive cursor-pointer px-4 py-3 hover:bg-muted/30', className)}
       onClick={() => navigate(base)}
       data-testid="home-os-card"
     >
@@ -54,7 +54,7 @@ const HomeOsTodayCard: React.FC<HomeOsTodayCardProps> = ({ size = 'md', classNam
             {isGuest && <span className="ml-1 text-[11px]">· salvo neste aparelho</span>}
           </p>
         </div>
-        <ChevronRight className="h-5 w-5 shrink-0 text-muted-foreground" aria-hidden="true" />
+        <ChevronRight className="h-5 w-5 shrink-0 text-muted-foreground transition-transform duration-250 ease-out-expo can-hover:group-hover/card:translate-x-0.5" aria-hidden="true" />
       </div>
 
       {osList.length > 0 && (

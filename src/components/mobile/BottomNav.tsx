@@ -158,7 +158,7 @@ const BottomNav: React.FC<BottomNavProps> = ({ layout = 'bottom' }) => {
                 data-active={isActive ? 'true' : undefined}
                 className={cn(
                   'relative flex w-full flex-col items-center justify-center gap-0.5 rounded-none text-[11px] font-medium transition-colors duration-200',
-                  isRail ? 'rail-icon group h-[4.5rem] hover:z-10 focus-visible:z-10' : 'h-full',
+                  isRail ? 'rail-icon group h-[4.5rem] hover:z-10 focus-visible:z-10' : 'group/nav h-full [-webkit-tap-highlight-color:transparent]',
                   isActive ? 'text-primary' : 'text-muted-foreground',
                   !isActive && !isRail && 'active:bg-muted',
                 )}
@@ -180,7 +180,14 @@ const BottomNav: React.FC<BottomNavProps> = ({ layout = 'bottom' }) => {
                   </span>
                 ) : (
                   <>
-                    <span className="flex h-7 items-center justify-center">
+                    {/* key troca ao ativar: o ícone dá um "pop" a cada toque que muda de aba */}
+                    <span
+                      key={isActive ? 'on' : 'off'}
+                      className={cn(
+                        'flex h-7 items-center justify-center transition-transform duration-150 ease-out-expo',
+                        isActive ? 'motion-safe:animate-pop' : 'group-active/nav:scale-90',
+                      )}
+                    >
                       <Icon className={cn('h-5 w-5', isActive && 'stroke-[2.5]')} />
                     </span>
                     <span className="leading-tight truncate max-w-full px-0.5">{tab.label}</span>

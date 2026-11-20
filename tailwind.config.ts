@@ -115,6 +115,42 @@ export default {
           from: { opacity: "1" },
           to: { opacity: "0" },
         },
+        // Entrada de tela: termina em "transform: none" para não quebrar sticky/fixed
+        "page-in": {
+          from: { opacity: "0", transform: "translateY(8px)" },
+          to: { opacity: "1", transform: "none" },
+        },
+        "content-in": {
+          from: { opacity: "0" },
+          to: { opacity: "1" },
+        },
+        "item-in": {
+          from: { opacity: "0", transform: "translateY(6px)" },
+          to: { opacity: "1", transform: "none" },
+        },
+        "item-fade-in": {
+          from: { opacity: "0" },
+          to: { opacity: "1" },
+        },
+        pop: {
+          "0%": { transform: "scale(1)" },
+          "40%": { transform: "scale(1.18)" },
+          "100%": { transform: "scale(1)" },
+        },
+        shimmer: {
+          from: { backgroundPosition: "200% 0" },
+          to: { backgroundPosition: "-200% 0" },
+        },
+        "collapse-out": {
+          from: { opacity: "1", transform: "scale(1)" },
+          to: { opacity: "0", transform: "scale(0.97)" },
+        },
+      },
+      transitionTimingFunction: {
+        "out-expo": "cubic-bezier(0.22, 1, 0.36, 1)",
+      },
+      transitionDuration: {
+        250: "250ms",
       },
       animation: {
         "accordion-down": "accordion-down 0.2s ease-out",
@@ -127,8 +163,21 @@ export default {
         "rail-icon-in": "rail-icon-in 220ms cubic-bezier(0.22, 1, 0.36, 1) both",
         "rail-fade-in": "rail-fade-in 150ms ease-out both",
         "rail-fade-out": "rail-fade-out 150ms ease-in both",
+        "page-in": "page-in 280ms cubic-bezier(0.22, 1, 0.36, 1) backwards",
+        "content-in": "content-in 200ms ease-out backwards",
+        "item-in": "item-in 240ms cubic-bezier(0.22, 1, 0.36, 1) backwards",
+        "item-fade-in": "item-fade-in 240ms ease-out backwards",
+        pop: "pop 300ms cubic-bezier(0.22, 1, 0.36, 1)",
+        shimmer: "shimmer 1.4s linear infinite",
+        "collapse-out": "collapse-out 180ms cubic-bezier(0.4, 0, 1, 1) forwards",
       },
     },
   },
-  plugins: [require("tailwindcss-animate")],
+  plugins: [
+    require("tailwindcss-animate"),
+    // Hover só em dispositivos com mouse (evita hover "preso" no toque)
+    ({ addVariant }: { addVariant: (name: string, definition: string) => void }) => {
+      addVariant("can-hover", "@media (hover: hover) and (pointer: fine)");
+    },
+  ],
 } satisfies Config;

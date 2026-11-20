@@ -30,6 +30,7 @@ import type { ListIcon as ListIconData } from '@/types/listIcon';
 import type { ListCover as ListCoverData } from '@/types/listCover';
 import { showSuccess } from '@/utils/toast';
 import { cn } from '@/lib/utils';
+import { animateRemoval } from '@/lib/motion';
 import PartsListTable from './PartsListTable';
 import PartsListSortSheet, { sortItems, type SortDirection, type SortField } from './PartsListSortSheet';
 import { useListShareSheet } from './useListShareSheet';
@@ -260,13 +261,18 @@ const PartsListDesktop: React.FC<PartsListDesktopProps> = ({
 
   const confirmRemove = () => {
     if (!pendingRemove) return;
-    const order = itemsRef.current;
-    const idx = order.findIndex((i) => i.id === pendingRemove.id);
-    const next = order.filter((i) => i.id !== pendingRemove.id);
-    onItemsChange(next);
-    if (editingId === pendingRemove.id) setEditingId(null);
-    if (selectedId === pendingRemove.id) setSelectedId(next[Math.min(idx, next.length - 1)]?.id ?? null);
+    const id = pendingRemove.id;
+    const wasEditing = editingId === id;
+    const wasSelected = selectedId === id;
     setPendingRemove(null);
+    animateRemoval(id, () => {
+      const order = itemsRef.current;
+      const idx = order.findIndex((i) => i.id === id);
+      const next = order.filter((i) => i.id !== id);
+      onItemsChange(next);
+      if (wasEditing) setEditingId(null);
+      if (wasSelected) setSelectedId(next[Math.min(idx, next.length - 1)]?.id ?? null);
+    });
   };
 
   const handleEdit = useCallback((item: SimplePartItem) => {
@@ -401,7 +407,7 @@ const PartsListDesktop: React.FC<PartsListDesktopProps> = ({
                       )}
                     </div>
                     <p className="page-summary">
-                      {items.length} {items.length === 1 ? 'peça' : 'peças'} · {units} {units === 1 ? 'unidade' : 'unidades'}
+                      <span key={items.length} className="count-pop">{items.length}</span> {items.length === 1 ? 'peça' : 'peças'} · {units} {units === 1 ? 'unidade' : 'unidades'}
                       {activeList.updatedAt && ` · alterada ${formatLastUpdated(activeList.updatedAt)}`}
                     </p>
                   </div>
@@ -414,7 +420,7 @@ const PartsListDesktop: React.FC<PartsListDesktopProps> = ({
                     <Eraser className="h-4 w-4 mr-1.5" /> Limpar
                   </Button>
                   <Button size="sm" className="rounded-none h-9" onClick={share.open}>
-                    <Share2 className="h-4 w-4 mr-1.5" /> Compartilhar
+                    <Share2 className="icon-pop h-4 w-4 mr-1.5" /> Compartilhar
                   </Button>
                 </div>
               </div>
@@ -468,7 +474,7 @@ const PartsListDesktop: React.FC<PartsListDesktopProps> = ({
                 disabled={!searchResults[activeResult]}
                 data-testid="parts-list-add-button"
               >
-                <Plus className="h-4 w-4 mr-1" /> Adicionar <span className="kbd ml-2 bg-primary-foreground/20 text-primary-foreground border-primary-foreground/30">Enter</span>
+                <Plus className="icon-spin h-4 w-4 mr-1" /> Adicionar <span className="kbd ml-2 bg-primary-foreground/20 text-primary-foreground border-primary-foreground/30">Enter</span>
               </Button>
             </div>
 

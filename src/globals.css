@@ -283,6 +283,182 @@
     }
   }
 
+  /* ===== Movimento geral (intensidade média, curva out-expo) ===== */
+
+  /* Entrada de tela: fade + 8px para cima. "backwards" termina sem transform (sticky/fixed ok) */
+  .page-enter {
+    @apply animate-page-in;
+  }
+
+
+  /* Cascata: --i é a posição do item; só os 10 primeiros recebem atraso */
+  .stagger-item {
+    @apply animate-item-in;
+    animation-delay: calc(min(var(--i, 0), 10) * 30ms);
+  }
+  /* Linhas arrastáveis (@dnd-kit controla o transform): só opacidade */
+  .stagger-item-fade {
+    @apply animate-item-fade-in;
+    animation-delay: calc(min(var(--i, 0), 10) * 30ms);
+  }
+  .stagger > * {
+    @apply animate-item-in;
+    animation-delay: calc(min(var(--i, 0), 10) * 30ms);
+  }
+  /* Variante só de opacidade (filhos com transform controlado, ex.: @dnd-kit) */
+  .stagger-fade > * {
+    @apply animate-item-fade-in;
+    animation-delay: calc(min(var(--i, 0), 10) * 30ms);
+  }
+  /* Posição automática dos filhos de .stagger / .stagger-fade */
+  :is(.stagger, .stagger-fade) > :nth-child(2) { --i: 1; }
+  :is(.stagger, .stagger-fade) > :nth-child(3) { --i: 2; }
+  :is(.stagger, .stagger-fade) > :nth-child(4) { --i: 3; }
+  :is(.stagger, .stagger-fade) > :nth-child(5) { --i: 4; }
+  :is(.stagger, .stagger-fade) > :nth-child(6) { --i: 5; }
+  :is(.stagger, .stagger-fade) > :nth-child(7) { --i: 6; }
+  :is(.stagger, .stagger-fade) > :nth-child(8) { --i: 7; }
+  :is(.stagger, .stagger-fade) > :nth-child(9) { --i: 8; }
+  :is(.stagger, .stagger-fade) > :nth-child(10) { --i: 9; }
+  :is(.stagger, .stagger-fade) > :nth-child(n + 11) { --i: 10; }
+  @media (max-width: 1023px) {
+    .stagger-item,
+    .stagger-item-fade,
+    .stagger-fade > *,
+    .stagger > * {
+      animation-delay: calc(min(var(--i, 0), 6) * 20ms);
+    }
+  }
+
+  /* Remoção: a linha some com fade e encolhe */
+  .is-removing {
+    @apply animate-collapse-out;
+    pointer-events: none;
+  }
+
+  /* Card clicável: eleva no hover (computador) e encolhe no toque */
+  .card-interactive {
+    position: relative;
+    -webkit-tap-highlight-color: transparent;
+    transition:
+      transform 250ms cubic-bezier(0.22, 1, 0.36, 1),
+      border-color 200ms ease-out,
+      background-color 200ms ease-out;
+  }
+  .card-interactive::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    border-radius: inherit;
+    box-shadow: 0 10px 24px -10px rgb(0 0 0 / 0.22), 0 4px 8px -4px rgb(0 0 0 / 0.1);
+    opacity: 0;
+    transition: opacity 250ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .card-interactive .icon-tile {
+    transition: transform 250ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .card-interactive:active {
+    transform: scale(0.985);
+    background-color: hsl(var(--muted) / 0.6);
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .card-interactive:hover {
+      transform: translateY(-2px);
+      border-color: hsl(var(--primary) / 0.3);
+    }
+    .card-interactive:hover::after {
+      opacity: 1;
+    }
+    .card-interactive:hover .icon-tile {
+      transform: scale(1.05);
+    }
+    .card-interactive:active {
+      transform: translateY(-1px) scale(0.985);
+    }
+  }
+  [data-dragging] .card-interactive,
+  .card-interactive[data-dragging] {
+    transform: none !important;
+  }
+
+  /* Ícones dentro de botões (o botão já tem a classe "group") */
+  .icon-nudge,
+  .icon-spin,
+  .icon-pop {
+    transition: transform 250ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  @media (hover: hover) and (pointer: fine) {
+    :is(.group, .group\/btn):hover .icon-nudge {
+      transform: translateX(2px);
+    }
+    :is(.group, .group\/btn):hover .icon-nudge-left {
+      transform: translateX(-2px);
+    }
+    :is(.group, .group\/btn):hover .icon-spin {
+      transform: rotate(90deg);
+    }
+    :is(.group, .group\/btn):hover .icon-spin-full {
+      transform: rotate(180deg);
+    }
+    :is(.group, .group\/btn):hover .icon-pop {
+      transform: translateY(-2px);
+    }
+  }
+  .icon-nudge-left,
+  .icon-spin-full {
+    transition: transform 300ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  /* "Pop" quando um número muda (use key={valor}) */
+  .count-pop {
+    @apply inline-block animate-pop;
+  }
+
+  /* Skeleton com brilho deslizante */
+  .skeleton-shimmer {
+    background-color: hsl(var(--muted));
+    background-image: linear-gradient(
+      90deg,
+      transparent 0%,
+      hsl(var(--background) / 0.55) 50%,
+      transparent 100%
+    );
+    background-size: 200% 100%;
+    @apply animate-shimmer;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .page-enter,
+    .stagger-item,
+    .stagger-item-fade,
+    .stagger-fade > *,
+    .stagger > * {
+      @apply animate-content-in;
+      animation-delay: 0ms !important;
+    }
+    .is-removing {
+      animation: none;
+      opacity: 0;
+      transition: opacity 120ms ease-in;
+    }
+    .card-interactive,
+    .card-interactive:hover,
+    .card-interactive:active,
+    .card-interactive .icon-tile,
+    :is(.group, .group\/btn):hover .icon-nudge,
+    :is(.group, .group\/btn):hover .icon-nudge-left,
+    :is(.group, .group\/btn):hover .icon-spin,
+    :is(.group, .group\/btn):hover .icon-spin-full,
+    :is(.group, .group\/btn):hover .icon-pop {
+      transform: none !important;
+    }
+    .count-pop,
+    .skeleton-shimmer {
+      animation: none;
+    }
+  }
+
   /* From Uiverse.io by krlozCJ - Login Button Animation */
   .login-btn-container {
     position: relative;

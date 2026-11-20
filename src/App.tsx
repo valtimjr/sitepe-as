@@ -35,6 +35,7 @@ import BottomNav from "./components/mobile/BottomNav";
 import MobileMoreDrawer from "./components/mobile/MobileMoreDrawer";
 import MobileSearchOverlay from "./components/mobile/MobileSearchOverlay";
 import PullToRefresh from "./components/mobile/PullToRefresh";
+import PageTransition from "./components/motion/PageTransition";
 
 const queryClient = new QueryClient();
 
@@ -44,7 +45,7 @@ const AdminReportPage = lazy(() => import("./pages/AdminReportPage"));
 
 /** Esqueleto genérico de página (título, resumo e linhas). */
 const PageLoader = () => (
-  <div className="page-shell space-y-4" aria-label="Carregando página" data-testid="page-loader">
+  <div className="page-shell space-y-4 animate-content-in" aria-label="Carregando página" data-testid="page-loader">
     <div className="space-y-2">
       <Skeleton className="h-7 w-64 rounded-none" />
       <Skeleton className="h-4 w-80 rounded-none" />
@@ -97,9 +98,11 @@ const CompanyLayout = () => {
         {!isCompact && <BottomNav layout="rail" />}
         <div className="min-w-0 flex-1">
           <PullToRefresh enabled={isCompact}>
-            <Suspense fallback={<PageLoader />}>
-              <Outlet />
-            </Suspense>
+            <PageTransition>
+              <Suspense fallback={<PageLoader />}>
+                <Outlet />
+              </Suspense>
+            </PageTransition>
           </PullToRefresh>
         </div>
       </div>
@@ -138,10 +141,10 @@ const AppContent = () => {
       <Route path="/" element={<Navigate to="/usina_vale" replace />} />
       
       {/* Routes that DON'T need company prefix (auth related mostly) */}
-      <Route path="/login" element={<Login />} />
-      <Route path="/signup/:uuid" element={<SignupPage />} />
+      <Route path="/login" element={<PageTransition><Login /></PageTransition>} />
+      <Route path="/signup/:uuid" element={<PageTransition><SignupPage /></PageTransition>} />
       <Route path="/reset-password" element={<ResetPasswordPage />} />
-      <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+      <Route path="/forgot-password" element={<PageTransition><ForgotPasswordPage /></PageTransition>} />
       <Route path="/cookie-policy" element={<CookiePolicyPage />} />
       <Route path="/emailconfirmed" element={<EmailConfirmationPage />} />
 
