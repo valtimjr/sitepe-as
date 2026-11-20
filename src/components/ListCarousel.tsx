@@ -23,6 +23,7 @@ import {
 import { LocalList } from '@/services/localListStorage';
 import { CompanyType } from '@/types/company';
 import { cn } from '@/lib/utils';
+import { useAnimateOnce } from '@/hooks/use-animate-once';
 import type { ListIcon as ListIconData } from '@/types/listIcon';
 import ListIcon from '@/components/list-icon/ListIcon';
 import ListSaveMenu from '@/components/ListSaveMenu';
@@ -91,6 +92,8 @@ export const ListCarousel: React.FC<ListCarouselProps> = ({
   const [isInstantJump, setIsInstantJump] = useState(false);
   const numListsRef = useRef(numLists);
   const ringKeyRef = useRef('');
+  // Cascata dos cards só na primeira vez que as listas aparecem
+  const animateIn = useAnimateOnce(numLists > 0);
 
   // Drag / Touch state (o deslocamento vai direto no DOM para ficar fluido)
   const [isDragging, setIsDragging] = useState(false);
@@ -467,7 +470,7 @@ export const ListCarousel: React.FC<ListCarouselProps> = ({
               getId={l => l.id}
               onReorder={onReorderLists}
               className="space-y-2"
-              renderItem={(list) => {
+              renderItem={(list, index) => {
                 const isActive = list.id === activeListId;
                 const itemCount = list.items?.length || 0;
                 return (
@@ -475,13 +478,25 @@ export const ListCarousel: React.FC<ListCarouselProps> = ({
                     onClick={() => !isActive && onSelectList(list.id)}
                     data-testid="list-column-card"
                     data-active={isActive || undefined}
+                    style={animateIn ? ({ '--i': index } as React.CSSProperties) : undefined}
                     className={cn(
-                      'relative flex items-center gap-2 border bg-card py-2.5 pl-1 pr-1.5 cursor-pointer rounded-none',
-                      isActive ? 'border-primary/60 bg-primary/5 shadow-sm transition-colors' : 'card-interactive border-border/80 hover:bg-muted/40',
+                      'group/card card-interactive relative flex items-center gap-2 border bg-card py-2.5 pl-1 pr-1.5 cursor-pointer rounded-none',
+                      animateIn && 'stagger-item',
+                      isActive
+                        ? 'border-primary/60 bg-primary/5 shadow-sm motion-safe:animate-card-select'
+                        : 'border-border/80 hover:bg-muted/40',
                     )}
                   >
                     <DragHandle className="h-8 w-6" label={`Arrastar ${list.name}`} />
-                    <ListIcon name={list.name} icon={list.icon} size="sm" className="shrink-0" />
+                    <ListIcon
+                      name={list.name}
+                      icon={list.icon}
+                      size="sm"
+                      className={cn(
+                        'shrink-0 transition-transform duration-250 ease-out-expo can-hover:group-hover/card:scale-110 motion-reduce:transform-none',
+                        isActive && 'scale-105',
+                      )}
+                    />
                     <div className="flex-1 min-w-0">
                       <span className={cn('block text-sm leading-tight truncate', isActive ? 'font-extrabold text-primary' : 'font-bold')}>
                         {list.name}
@@ -491,7 +506,7 @@ export const ListCarousel: React.FC<ListCarouselProps> = ({
                       </span>
                     </div>
                     {renderOptionsMenu(list)}
-                    {isActive && <div className="absolute bottom-0 left-0 right-0 h-[3px] bg-primary" />}
+                    {isActive && <div className="absolute bottom-0 left-0 right-0 h-[3px] origin-left bg-primary motion-safe:animate-bar-in" />}
                   </div>
                 );
               }}
@@ -651,7 +666,7 @@ export const ListCarousel: React.FC<ListCarouselProps> = ({
 
                   {/* Active Bottom Bar Indicator */}
                   {isActive && (
-                    <div className="absolute bottom-0 left-0 right-0 h-[3px] bg-primary" />
+                    <div className="absolute bottom-0 left-0 right-0 h-[3px] origin-left bg-primary motion-safe:animate-bar-in" />
                   )}
                 </div>
               );

@@ -145,6 +145,16 @@ export default {
           from: { opacity: "1", transform: "scale(1)" },
           to: { opacity: "0", transform: "scale(0.97)" },
         },
+        // Card que acabou de ser selecionado: "assenta" com um leve encolher
+        "card-select": {
+          "0%": { transform: "scale(0.97)" },
+          "60%": { transform: "scale(1.01)" },
+          "100%": { transform: "none" },
+        },
+        "bar-in": {
+          from: { transform: "scaleX(0)" },
+          to: { transform: "scaleX(1)" },
+        },
       },
       transitionTimingFunction: {
         "out-expo": "cubic-bezier(0.22, 1, 0.36, 1)",
@@ -170,6 +180,8 @@ export default {
         pop: "pop 300ms cubic-bezier(0.22, 1, 0.36, 1)",
         shimmer: "shimmer 1.4s linear infinite",
         "collapse-out": "collapse-out 180ms cubic-bezier(0.4, 0, 1, 1) forwards",
+        "card-select": "card-select 320ms cubic-bezier(0.22, 1, 0.36, 1)",
+        "bar-in": "bar-in 300ms cubic-bezier(0.22, 1, 0.36, 1) both",
       },
     },
   },

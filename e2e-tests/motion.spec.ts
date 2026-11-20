@@ -28,6 +28,11 @@ test.describe('Animações', () => {
     await expect(page).toHaveURL(/\/usina_vale\/parts-list$/);
     await expect(page.getByText(/Suas Listas/).first()).toBeVisible({ timeout: 15000 });
     await expect(page.getByTestId('page-transition')).toHaveClass(/page-enter/);
+
+    // Cards da coluna de listas reagem ao hover e o ativo "assenta" ao ser selecionado
+    const activeCard = page.locator('[data-testid="list-column-card"][data-active]');
+    await expect(activeCard).toHaveClass(/card-interactive/);
+    await expect(activeCard).toHaveClass(/animate-card-select/);
   });
 
   test('com "reduzir movimento" a tela só faz fade', async ({ page }) => {
