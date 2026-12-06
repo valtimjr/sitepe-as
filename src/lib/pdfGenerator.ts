@@ -5,6 +5,11 @@ import { format, parseISO, setHours, setMinutes, addDays, subMonths, addMonths, 
 import { ptBR } from 'date-fns/locale';
 import { CustomListItem, MangueiraPartDetails } from '@/types/supabase';
 import { localDb } from '@/services/localDbService';
+import { calculateDailyTimesAndGaps } from '@/services/shiftService';
+import type { ListIcon } from '@/types/listIcon';
+import type { ListCover } from '@/types/listCover';
+import { renderListIconToPng, loadImageAsDataUrl, type LoadedImage } from '@/lib/pdfIcons';
+import { renderCoverToPng } from '@/lib/pdfCover';
 
 // Aplica o plugin explicitamente ao jsPDF
 applyPlugin(jsPDF);
@@ -89,26 +94,181 @@ const compareTimeStringsForPdf = (t1: string | undefined, t2: string | undefined
   return effectiveMinutes1 - effectiveMinutes2;
 };
 
-export const generatePartsListPdf = async (listItems: SimplePartItem[], title: string = 'Lista de Peças'): Promise<void> => {
+// ---------- Cabeçalho, ícones e utilitários dos PDFs de listas ----------
+
+const PAGE_MARGIN_X = 14;
+const CONTENT_TOP = 30;
+const PAGE_BOTTOM_MARGIN = 14;
+
+export interface ListPdfOptions {
+  title: string;
+  listIcon?: ListIcon | null;
+  cover?: ListCover | null;
+  companyName: string;
+  logoUrl?: string;
+}
+
+interface PdfHeaderData {
+  logo: LoadedImage | null;
+  companyName: string;
+}
+
+const WIN_ANSI_EXTRA = '€‚ƒ„…†‡ˆ‰Š‹ŒŽ‘’“”•–—˜™š›œžŸ';
+
+/** Remove emojis e caracteres que a Helvetica do jsPDF não tem (mantém acentos). */
+export const pdfSafeText = (text: string | null | undefined): string =>
+  Array.from(text || '')
+    .filter(ch => {
+      const code = ch.codePointAt(0) ?? 0;
+      return code === 10 || (code >= 0x20 && code <= 0x7e) || (code >= 0xa0 && code <= 0xff) || WIN_ANSI_EXTRA.includes(ch);
+    })
+    .join('')
+    .replace(/[ \t]+/g, ' ')
+    .trim();
+
+/** "Filtro de Óleo" -> "Filtro_de_Oleo_2026-11-02.pdf" */
+export const buildPdfFileName = (title: string): string => {
+  const base = (title || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-zA-Z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '');
+  return `${base || 'Lista'}_${format(new Date(), 'yyyy-MM-dd')}.pdf`;
+};
+
+/** Desenha o cabeçalho (logo + nome da empresa) uma vez por página. */
+const createHeaderDrawer = (doc: jsPDF, header: PdfHeaderData) => {
+  const drawnPages = new Set<number>();
+  return () => {
+    const page = doc.getCurrentPageInfo().pageNumber;
+    if (drawnPages.has(page)) return;
+    drawnPages.add(page);
+    drawPdfHeader(doc, header);
+  };
+};
+
+const drawPdfHeader = (doc: jsPDF, { logo, companyName }: PdfHeaderData) => {
+  const pageWidth = doc.internal.pageSize.getWidth();
+  const right = pageWidth - PAGE_MARGIN_X;
+
+  if (logo) {
+    const height = 12;
+    const width = Math.min(60, (height * logo.width) / logo.height);
+    try {
+      doc.addImage(logo.dataUrl, 'PNG', PAGE_MARGIN_X, 8, width, height, 'company-logo');
+    } catch (error) {
+      console.warn('Não foi possível adicionar o logo ao PDF:', error);
+    }
+  }
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(10);
+  doc.setTextColor(110, 110, 110);
+  doc.text(pdfSafeText(companyName), right, 16, { align: 'right' });
+
+  doc.setDrawColor(210, 210, 210);
+  doc.setLineWidth(0.3);
+  doc.line(PAGE_MARGIN_X, 23, right, 23);
+
+  doc.setTextColor(0, 0, 0);
+};
+
+/** Ícone (9mm) + título (16pt). Devolve o Y abaixo do título. */
+const drawListTitle = (doc: jsPDF, y: number, { title, iconPng }: { title: string; iconPng: string | null }) => {
+  const iconSize = 9;
+  const pageWidth = doc.internal.pageSize.getWidth();
+  let textX = PAGE_MARGIN_X;
+  if (iconPng) {
+    doc.addImage(iconPng, 'PNG', PAGE_MARGIN_X, y, iconSize, iconSize, imageAlias(iconPng));
+    textX += iconSize + 3;
+  }
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(16);
+  doc.setTextColor(0, 0, 0);
+  const lines = doc.splitTextToSize(pdfSafeText(title) || 'Lista', pageWidth - PAGE_MARGIN_X - textX);
+  doc.text(lines, textX, y + 6.3);
+  doc.setFont('helvetica', 'normal');
+  const textHeight = 6.3 + (lines.length - 1) * 6.5;
+  return y + Math.max(iconSize, textHeight) + 5;
+};
+
+const COVER_TOP = 26;
+const COVER_HEIGHT = 40;
+const COVER_ICON_SIZE = 16;
+
+/** Com capa: faixa de largura total + ícone sobreposto à borda de baixo + título. Sem capa: layout normal. */
+const drawListCoverAndTitle = (
+  doc: jsPDF,
+  { title, iconPng, coverJpg }: { title: string; iconPng: string | null; coverJpg: string | null },
+) => {
+  if (!coverJpg) return drawListTitle(doc, CONTENT_TOP, { title, iconPng });
+  const pageWidth = doc.internal.pageSize.getWidth();
+  try {
+    doc.addImage(coverJpg, 'JPEG', 0, COVER_TOP, pageWidth, COVER_HEIGHT, 'list-cover');
+  } catch (error) {
+    console.warn('Não foi possível adicionar a capa ao PDF:', error);
+    return drawListTitle(doc, CONTENT_TOP, { title, iconPng });
+  }
+  const coverBottom = COVER_TOP + COVER_HEIGHT;
+  if (iconPng) {
+    doc.addImage(iconPng, 'PNG', PAGE_MARGIN_X, coverBottom - COVER_ICON_SIZE / 2, COVER_ICON_SIZE, COVER_ICON_SIZE, imageAlias(iconPng));
+  }
+  return drawListTitle(doc, coverBottom + (iconPng ? COVER_ICON_SIZE / 2 + 2 : 4), { title, iconPng: null });
+};
+
+/** Se não couber `needed` mm na página, cria uma nova (com cabeçalho) e devolve o novo Y. */
+const ensureSpace = (doc: jsPDF, y: number, needed: number, drawHeader: () => void) => {
+  const pageHeight = doc.internal.pageSize.getHeight();
+  if (y + needed <= pageHeight - PAGE_BOTTOM_MARGIN) return y;
+  doc.addPage();
+  drawHeader();
+  return CONTENT_TOP;
+};
+
+/** Alias estável por imagem: o mesmo ícone vira um único objeto de imagem no PDF. */
+const imageAliases = new Map<string, string>();
+const imageAlias = (dataUrl: string) => {
+  let alias = imageAliases.get(dataUrl);
+  if (!alias) {
+    alias = `list-icon-${imageAliases.size + 1}`;
+    imageAliases.set(dataUrl, alias);
+  }
+  return alias;
+};
+
+const loadHeader = async (opts: ListPdfOptions): Promise<PdfHeaderData> => ({
+  logo: opts.logoUrl ? await loadImageAsDataUrl(opts.logoUrl) : null,
+  companyName: opts.companyName,
+});
+
+const tableBaseOptions = (drawHeader: () => void) => ({
+  theme: 'plain',
+  showHead: 'everyPage',
+  headStyles: { fillColor: [20, 20, 20], textColor: [255, 255, 255], fontStyle: 'bold' },
+  margin: { top: CONTENT_TOP, left: PAGE_MARGIN_X, right: PAGE_MARGIN_X, bottom: PAGE_BOTTOM_MARGIN },
+  didDrawPage: drawHeader,
+});
+
+export const generatePartsListPdf = async (listItems: SimplePartItem[], opts: ListPdfOptions): Promise<void> => {
   const doc = new jsPDF();
-  let currentY = 22;
+  const [header, iconPng, coverJpg] = await Promise.all([
+    loadHeader(opts),
+    renderListIconToPng(opts.listIcon ?? null, opts.title, opts.cover ? 192 : 96),
+    renderCoverToPng(opts.cover),
+  ]);
+  const drawHeader = createHeaderDrawer(doc, header);
+  drawHeader();
 
-  doc.setFontSize(18);
-  doc.text(title, 14, currentY); // Usa o título fornecido como título principal
-  currentY += 8;
+  const currentY = drawListCoverAndTitle(doc, { title: opts.title, iconPng, coverJpg });
 
-  // Colunas: Código da Peça, Nome, Quantidade, Descrição
   const tableColumn = ["Cód. Peça", "Nome", "Quantidade", "Descrição", "AF"];
   const tableRows: (string | number | undefined)[][] = [];
 
   for (const item of listItems) {
-    // Tenta obter o nome da peça (se disponível)
     const part = await localDb.parts.where('codigo').equals(item.codigo_peca || '').first();
-    
-    // Ajusta a ordem dos dados para a tabela
     tableRows.push([
       item.codigo_peca || 'N/A',
-      part?.name || 'N/A', // Adiciona o campo Nome
+      part?.name || 'N/A',
       item.quantidade ?? 'N/A',
       item.descricao || 'N/A',
       item.af || '',
@@ -116,26 +276,41 @@ export const generatePartsListPdf = async (listItems: SimplePartItem[], title: s
   }
 
   (doc as any).autoTable({
+    ...tableBaseOptions(drawHeader),
     head: [tableColumn],
     body: tableRows,
     startY: currentY,
-    theme: 'plain',
     styles: { fontSize: 10, cellPadding: 2, overflow: 'linebreak', lineWidth: 0 },
-    headStyles: { fillColor: [20, 20, 20], textColor: [255, 255, 255], fontStyle: 'bold' },
     alternateRowStyles: { fillColor: [240, 240, 240] },
-    margin: { top: 10 },
   });
 
-  doc.save(`${title.replace(/\s/g, '_')}.pdf`);
+  doc.save(buildPdfFileName(opts.title));
 };
 
-export const generateCustomListPdf = (listItems: CustomListItem[], title: string): void => {
+export const generateCustomListPdf = async (listItems: CustomListItem[], opts: ListPdfOptions): Promise<void> => {
   const doc = new jsPDF({ orientation: 'portrait' });
-  let currentY = 22;
+  const listIcon = opts.listIcon ?? null;
 
-  doc.setFontSize(18);
-  doc.text(title, 14, currentY);
-  currentY += 10;
+  // Ícone efetivo de cada subtítulo (próprio -> da lista -> automático), igual ao app.
+  const subtitleIconArgs = (item: CustomListItem) =>
+    item.icon ? { icon: item.icon, name: item.item_name } : { icon: listIcon, name: opts.title };
+
+  const subtitleItems = listItems.filter(item => item.type === 'subtitle');
+  const [header, titleIconPng, coverJpg, subtitleIconPngs] = await Promise.all([
+    loadHeader(opts),
+    renderListIconToPng(listIcon, opts.title, opts.cover ? 192 : 96),
+    renderCoverToPng(opts.cover),
+    Promise.all(subtitleItems.map(item => {
+      const { icon, name } = subtitleIconArgs(item);
+      return renderListIconToPng(icon, name);
+    })),
+  ]);
+  const subtitleIcons = new Map(subtitleItems.map((item, i) => [item.id, subtitleIconPngs[i]]));
+
+  const drawHeader = createHeaderDrawer(doc, header);
+  drawHeader();
+
+  let currentY = drawListCoverAndTitle(doc, { title: opts.title, iconPng: titleIconPng, coverJpg });
 
   let currentGroupType: 'item' | 'mangueira' | null = null;
   let currentGroupRows: any[] = [];
@@ -170,14 +345,12 @@ export const generateCustomListPdf = (listItems: CustomListItem[], title: string
 
     if (head) {
       (doc as any).autoTable({
+        ...tableBaseOptions(drawHeader),
         head: head,
         body: currentGroupRows,
         startY: currentY,
-        theme: 'plain',
         styles: { fontSize: 9, cellPadding: 2, overflow: 'linebreak', lineWidth: 0 },
-        headStyles: { fillColor: [20, 20, 20], textColor: [255, 255, 255], fontStyle: 'bold' },
         alternateRowStyles: { fillColor: [248, 249, 250] },
-        margin: { top: 10, left: 14, right: 14 },
         columnStyles: columnStyles,
       });
       currentY = (doc as any).lastAutoTable.finalY;
@@ -187,24 +360,35 @@ export const generateCustomListPdf = (listItems: CustomListItem[], title: string
     currentGroupType = null;
   };
 
+  const pageWidth = doc.internal.pageSize.getWidth();
+
   listItems.forEach(item => {
     if (item.type === 'separator') {
       renderGroup();
-      currentY += 2;
+      currentY = ensureSpace(doc, currentY + 2, 8, drawHeader);
       doc.setDrawColor(200);
-      doc.line(14, currentY, 196, currentY);
+      doc.line(PAGE_MARGIN_X, currentY, pageWidth - PAGE_MARGIN_X, currentY);
       currentY += 4;
       return;
     }
 
     if (item.type === 'subtitle') {
       renderGroup();
-      currentY += 5;
+      // Manter junto: o subtítulo só fica na página se couber também o começo da tabela.
+      currentY = ensureSpace(doc, currentY + 4, 20, drawHeader);
+      const iconSize = 5;
+      const iconPng = subtitleIcons.get(item.id) ?? null;
+      let textX = PAGE_MARGIN_X;
+      if (iconPng) {
+        doc.addImage(iconPng, 'PNG', PAGE_MARGIN_X, currentY, iconSize, iconSize, imageAlias(iconPng));
+        textX += iconSize + 2;
+      }
       doc.setFontSize(12);
-      doc.setFont(undefined, 'bold');
-      doc.setTextColor(0, 0, 0); // primary color
-      doc.text(item.item_name, 14, currentY);
-      currentY += 7;
+      doc.setFont('helvetica', 'bold');
+      doc.setTextColor(0, 0, 0);
+      doc.text(pdfSafeText(item.item_name), textX, currentY + 4);
+      doc.setFont('helvetica', 'normal');
+      currentY += iconSize + 3;
       return;
     }
 
@@ -255,49 +439,164 @@ export const generateCustomListPdf = (listItems: CustomListItem[], title: string
 
   renderGroup(); // Render the last group
 
-  doc.save(`${title.replace(/\s/g, '_')}.pdf`);
+  doc.save(buildPdfFileName(opts.title));
 };
 
 // ATUALIZADO: generateServiceOrderPdf agora aceita ServiceOrderGroup[]
 export const generateServiceOrderPdf = (groupedServiceOrders: any[], title: string = 'Ordens de Serviço'): void => {
   const doc = new jsPDF();
 
+  const pdfCalculateDuration = (start?: string, end?: string): number => {
+    if (!start || !end) return 0;
+    const [startH, startM] = start.split(':').map(Number);
+    const [endH, endM] = end.split(':').map(Number);
+    
+    let startMinutes = startH * 60 + startM;
+    let endMinutes = endH * 60 + endM;
+    
+    if (endMinutes < startMinutes) {
+      endMinutes += 24 * 60;
+    }
+    
+    return endMinutes - startMinutes;
+  };
+
+  const pdfFormatDuration = (minutes: number): string => {
+    const h = Math.floor(minutes / 60);
+    const m = minutes % 60;
+    const hStr = h.toString().padStart(2, '0');
+    const mStr = m.toString().padStart(2, '0');
+    return `${hStr}:${mStr}`;
+  };
+
+  // 1. Calcular totais para o Resumo do Período
+  let osMinutes = 0;
+  let percursoMinutes = 0;
+  let waitingMinutes = 0;
+
+  const dateUserGroups = new Map<string, { date: Date; shift: any; items: any[] }>();
+
+  groupedServiceOrders.forEach(os => {
+    if (os.hora_inicio && os.hora_final) {
+      const duration = pdfCalculateDuration(os.hora_inicio, os.hora_final);
+      if (os.is_percurso) {
+        percursoMinutes += duration;
+      } else {
+        osMinutes += duration;
+      }
+    }
+
+    const itemDate = os.createdAt
+      ? (os.createdAt instanceof Date ? os.createdAt : parseISO(os.createdAt))
+      : (os.recordDate ? parseISO(os.recordDate) : new Date());
+    
+    const key = `${os.user_id || os.userDisplayName || 'user'}_${format(itemDate, 'yyyy-MM-dd')}`;
+
+    if (!dateUserGroups.has(key)) {
+      dateUserGroups.set(key, {
+        date: itemDate,
+        shift: os.shift_code || os.shift || os.shiftName,
+        items: [os]
+      });
+    } else {
+      dateUserGroups.get(key)!.items.push(os);
+    }
+  });
+
+  dateUserGroups.forEach(group => {
+    const breakdown = calculateDailyTimesAndGaps(group.items, group.date, group.shift);
+    waitingMinutes += breakdown.waitingMinutes;
+  });
+
+  const totalMinutes = osMinutes + percursoMinutes + waitingMinutes;
+
   doc.setFontSize(18);
   doc.text(title, 14, 22);
+
+  // 2. Renderizar tabela do Resumo do Período
+  (doc as any).autoTable({
+    head: [["Resumo do Período", "Tempo"]],
+    body: [
+      ["Horas em OS", pdfFormatDuration(osMinutes)],
+      ["Horas de Percurso", pdfFormatDuration(percursoMinutes)],
+      ["Aguardando Serviço", pdfFormatDuration(waitingMinutes)],
+      ["Total Geral", pdfFormatDuration(totalMinutes)]
+    ],
+    startY: 28,
+    theme: 'striped',
+    margin: { left: 14 },
+    styles: { fontSize: 9, cellPadding: 2, lineWidth: 0.5, strokeColor: [220, 220, 220] },
+    headStyles: { fillColor: [59, 130, 246], textColor: [255, 255, 255], fontStyle: 'bold' },
+    columnStyles: {
+      0: { cellWidth: 50, fontStyle: 'bold' },
+      1: { cellWidth: 30, halign: 'right', fontStyle: 'bold' }
+    },
+    didParseCell: (data: any) => {
+      if (data.section === 'body' && data.row.index === 2) {
+        data.cell.styles.textColor = [22, 163, 74];
+        data.cell.styles.fontStyle = 'bold';
+      }
+    }
+  });
+
+  const nextY = (doc as any).lastAutoTable.finalY + 10;
 
   const tableColumn = ["Detalhes da OS", "Peça", "Qtd."];
   const tableRows: any[] = [];
 
   groupedServiceOrders.forEach(group => {
+    const isPercurso = !!group.is_percurso;
+    
     // Create the content for the first column
-    let detailsContent = `AF: ${group.af}`;
-    if (group.os) detailsContent += ` (OS: ${group.os})`;
+    let detailsContent = isPercurso
+      ? `[PERCURSO]\n${group.af ? `AF: ${group.af}` : 'Sem AF'}`
+      : `AF: ${group.af}`;
+    if (!isPercurso && group.os) detailsContent += ` (OS: ${group.os})`;
+    if (!isPercurso && group.agregado && group.numero_agregado) {
+      detailsContent += `\nAgregado: ${group.numero_agregado}`;
+    }
     if (group.hora_inicio || group.hora_final) {
       detailsContent += `
 Horário: ${group.hora_inicio || '??'} - ${group.hora_final || '??'}`;
     }
-    if (group.servico_executado) {
+    if (isPercurso) {
+      detailsContent += `
+Tempo de Deslocamento`;
+    } else if (group.servico_executado) {
       detailsContent += `
 Serviço: ${group.servico_executado}`;
     }
 
-    const partsToRender = group.parts.length > 0 ? group.parts : [{ id: 'no-parts', codigo_peca: 'Nenhuma peça adicionada', descricao: '', quantidade: '' }];
+    const partsToRender = isPercurso
+      ? [{ id: 'percurso', codigo_peca: 'Percurso (Tempo de Deslocamento)', descricao: '', quantidade: '' }]
+      : (group.parts.length > 0 ? group.parts : [{ id: 'no-parts', codigo_peca: 'Nenhuma peça adicionada', descricao: '', quantidade: '' }]);
     
     partsToRender.forEach((part: any, index: number) => {
-      const partDescription = part.codigo_peca && part.descricao 
-        ? `${part.codigo_peca} - ${part.descricao}` 
-        : part.codigo_peca || part.descricao || 'N/A';
+      const partDescription = isPercurso
+        ? 'Percurso (Tempo de Deslocamento)'
+        : (part.codigo_peca && part.descricao
+          ? `${part.codigo_peca} - ${part.descricao}`
+          : part.codigo_peca || part.descricao || 'N/A');
+
+      const rowFillColor = isPercurso ? [254, 242, 242] : undefined;
+      const rowTextColor = isPercurso ? [220, 38, 38] : undefined;
+      const cellStyles: any = {};
+      if (rowFillColor) cellStyles.fillColor = rowFillColor;
+      if (rowTextColor) {
+        cellStyles.textColor = rowTextColor;
+        cellStyles.fontStyle = 'bold';
+      }
 
       if (index === 0) {
         tableRows.push([
-          { content: detailsContent, rowSpan: partsToRender.length, styles: { valign: 'top' } },
-          partDescription,
-          { content: part.quantidade ?? '', styles: { halign: 'center' } },
+          { content: detailsContent, rowSpan: partsToRender.length, styles: { valign: 'top', ...cellStyles } },
+          { content: partDescription, styles: cellStyles },
+          { content: part.quantidade ?? '', styles: { halign: 'center', ...cellStyles } },
         ]);
       } else {
         tableRows.push([
-          partDescription,
-          { content: part.quantidade ?? '', styles: { halign: 'center' } },
+          { content: partDescription, styles: cellStyles },
+          { content: part.quantidade ?? '', styles: { halign: 'center', ...cellStyles } },
         ]);
       }
     });
@@ -306,7 +605,7 @@ Serviço: ${group.servico_executado}`;
   (doc as any).autoTable({
     head: [tableColumn],
     body: tableRows,
-    startY: 30,
+    startY: nextY,
     theme: 'plain',
     styles: { fontSize: 9, cellPadding: 2, overflow: 'linebreak', lineWidth: 0 },
     headStyles: { fillColor: [20, 20, 20], textColor: [255, 255, 255], fontStyle: 'bold' },

@@ -75,16 +75,457 @@
 
   body {
     @apply bg-background text-foreground font-sans;
+    background-image: url('/background.webp');
+    background-size: cover;
+    background-position: center;
+    background-repeat: no-repeat;
+    background-attachment: fixed;
+  }
+
+  .dark body {
+    background-image: linear-gradient(rgba(10, 10, 12, 0.9), rgba(10, 10, 12, 0.9)), url('/background.webp');
+    background-size: cover;
+    background-position: center;
+    background-repeat: no-repeat;
+    background-attachment: fixed;
+  }
+
+  div.min-h-screen {
+    background-color: transparent !important;
+    background-image: none !important;
   }
 
   h1, h2, h3, h4, h5, h6 {
     @apply font-heading;
   }
 
+  /* Remove o highlight azul padrão do toque em dispositivos móveis */
+  html {
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  /* No mobile, evita o "pull-to-refresh" nativo do navegador (usamos o nosso) */
+  @media (max-width: 1023px) {
+    html,
+    body {
+      overscroll-behavior-y: contain;
+    }
+  }
+
   /* A regra CSS para ocultar o link de cadastro não é mais necessária, pois o componente Auth UI foi substituído. */
 }
 
+@layer utilities {
+  /* Safe-area (notch / barra de gestos) para PWA e Capacitor */
+  .pt-safe {
+    padding-top: env(safe-area-inset-top);
+  }
+  .pb-safe {
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+  /* Espaço para o conteúdo não ficar atrás da barra de navegação inferior (64px + safe-area) */
+  .pb-bottom-nav {
+    padding-bottom: calc(4rem + env(safe-area-inset-bottom));
+  }
+  .bottom-above-nav {
+    bottom: calc(4rem + env(safe-area-inset-bottom) + 0.75rem);
+  }
+  .no-scrollbar {
+    scrollbar-width: none;
+  }
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+}
+
 @layer components {
-  /* Classe utilitária para centralização vertical perfeita em elementos de 24px (h-6) */
-  /* Removida a classe day-center que não funcionou */
+  /* Padrão de página (mesma linguagem do celular): cantos retos, borda e sombra leve */
+  .page-shell {
+    @apply mx-auto w-full max-w-6xl px-4 py-4 lg:px-8 lg:py-8;
+  }
+  .page-title {
+    @apply font-heading text-xl font-extrabold leading-tight text-primary lg:text-2xl;
+  }
+  .page-summary {
+    @apply mt-0.5 text-sm text-muted-foreground;
+  }
+  .section-label {
+    @apply text-[11px] font-bold uppercase tracking-wider text-muted-foreground;
+  }
+  .flat-card {
+    @apply rounded-none border bg-card shadow-sm;
+  }
+  .icon-tile {
+    @apply flex h-10 w-10 shrink-0 items-center justify-center rounded-none bg-primary/10 text-primary;
+  }
+  .kbd {
+    @apply inline-flex h-5 min-w-5 items-center justify-center rounded-none border bg-muted px-1 font-mono text-[10px] font-semibold text-muted-foreground;
+  }
+
+  /* Painel que se expande da barra lateral (computador) */
+  .rail-panel-bg {
+    @apply animate-rail-expand;
+    animation-delay: var(--rail-open-delay, 0ms);
+    will-change: clip-path, opacity;
+  }
+  [data-rail-panel][data-state="open"] .rail-panel-bg {
+    will-change: auto;
+  }
+  [data-rail-panel][data-state="closing"] .rail-panel-bg {
+    @apply animate-rail-collapse;
+    animation-delay: 0ms;
+  }
+  /* Cascata: --i é a posição do item; só os 10 primeiros recebem atraso */
+  .rail-cascade {
+    @apply animate-cascade-in;
+    animation-delay: calc(min(var(--i, 0), 10) * 40ms + var(--cascade-base, 300ms) + var(--rail-open-delay, 0ms));
+  }
+  [data-rail-panel][data-state="closing"] .rail-cascade {
+    @apply animate-cascade-out;
+    animation-delay: calc(max(0, min(var(--n, 10), 10) - 1 - var(--i, 0)) * 25ms);
+  }
+  /* Ícones da barra somem em sequência enquanto o painel está aberto */
+  [data-rail-state="opening"] .rail-icon,
+  [data-rail-state="open"] .rail-icon {
+    @apply animate-rail-icon-out;
+    animation-delay: calc(var(--i, 0) * 30ms);
+    pointer-events: none;
+  }
+  [data-rail-state="closing"] .rail-icon {
+    @apply animate-rail-icon-in;
+    animation-delay: calc(150ms + var(--i, 0) * 30ms);
+  }
+  /* Botão de origem: o fundo só faz fade; o ícone e o texto "viajam" até o título (FLIP) */
+  .rail-icon[data-rail-anchor="true"] {
+    --rail-slide: 0px;
+  }
+  [data-rail-state="opening"] .rail-icon[data-rail-anchor="true"] :is([data-rail-icon], [data-rail-label]),
+  [data-rail-state="open"] .rail-icon[data-rail-anchor="true"] :is([data-rail-icon], [data-rail-label]),
+  [data-rail-state="closing"] .rail-icon[data-rail-anchor="true"] :is([data-rail-icon], [data-rail-label]) {
+    visibility: hidden;
+  }
+  /* Hover "Dock": o cartão do botão sobe, cresce e ganha sombra (só com o painel fechado) */
+  .rail-tile {
+    transition: transform 300ms ease-out, box-shadow 300ms ease-out, background-color 150ms;
+  }
+  [data-rail-state="closed"] .rail-icon:hover .rail-tile,
+  [data-rail-state="closed"] .rail-icon:focus-visible .rail-tile {
+    @apply shadow-lg;
+    transform: translateY(-4px) scale(1.06);
+  }
+  [data-rail-state="closed"] .rail-icon:active .rail-tile {
+    transform: translateY(-2px) scale(1.02);
+  }
+  /* Destaque deslizante do botão ativo: é "absorvido" pelo painel e reaparece no fechamento */
+  .nav-indicator-surface {
+    transition: transform 300ms ease-out, box-shadow 300ms ease-out;
+  }
+  [data-rail-state="opening"] .nav-indicator-surface {
+    @apply animate-rail-fade-out;
+    animation-delay: 120ms;
+  }
+  [data-rail-state="open"] .nav-indicator-surface {
+    opacity: 0;
+  }
+  [data-rail-state="closing"] .nav-indicator-surface {
+    @apply animate-rail-fade-in;
+  }
+  /* Hover "Dock" no ativo: o destaque sobe junto com o conteúdo (uma única sombra) */
+  [data-rail-state="closed"] .rail-list:has(.rail-icon[data-active="true"]:is(:hover, :focus-visible)) .nav-indicator-surface {
+    @apply shadow-lg;
+    transform: translateY(-4px) scale(1.06);
+  }
+  [data-rail-state="closed"] .rail-list:has(.rail-icon[data-active="true"]:active) .nav-indicator-surface {
+    transform: translateY(-2px) scale(1.02);
+  }
+  [data-rail-state] .rail-icon[data-active="true"] .rail-tile {
+    box-shadow: none !important;
+  }
+  /* Faixa do cabeçalho: só fade, junto com a linha de baixo */
+  .rail-band {
+    @apply animate-rail-fade-in;
+  }
+  [data-rail-panel][data-state="closing"] .rail-band {
+    @apply animate-rail-fade-out;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .rail-panel-bg,
+    .rail-cascade {
+      @apply animate-rail-fade-in;
+      animation-delay: 0ms;
+    }
+    [data-rail-panel][data-state="closing"] .rail-panel-bg,
+    [data-rail-panel][data-state="closing"] .rail-cascade {
+      @apply animate-rail-fade-out;
+      animation-delay: 0ms;
+    }
+    [data-rail-state="opening"] .rail-icon,
+    [data-rail-state="open"] .rail-icon {
+      @apply animate-rail-fade-out;
+      animation-delay: 0ms;
+    }
+    [data-rail-state="closing"] .rail-icon {
+      @apply animate-rail-fade-in;
+      animation-delay: 0ms;
+    }
+    /* Sem FLIP: o botão de origem não fica escondido */
+    [data-rail-state] .rail-icon[data-rail-anchor="true"] :is([data-rail-icon], [data-rail-label]) {
+      visibility: visible;
+    }
+    /* Hover sem crescer nem subir: só fundo e sombra */
+    [data-rail-state] .rail-icon .rail-tile,
+    .nav-indicator-surface {
+      transform: none !important;
+    }
+    [data-rail-state="opening"] .nav-indicator-surface {
+      animation-delay: 0ms;
+    }
+  }
+
+  /* ===== Movimento geral (intensidade média, curva out-expo) ===== */
+
+  /* Entrada de tela: fade + 8px para cima. "backwards" termina sem transform (sticky/fixed ok) */
+  .page-enter {
+    @apply animate-page-in;
+  }
+
+
+  /* Cascata: --i é a posição do item; só os 10 primeiros recebem atraso */
+  .stagger-item {
+    @apply animate-item-in;
+    animation-delay: calc(min(var(--i, 0), 10) * 30ms);
+  }
+  /* Linhas arrastáveis (@dnd-kit controla o transform): só opacidade */
+  .stagger-item-fade {
+    @apply animate-item-fade-in;
+    animation-delay: calc(min(var(--i, 0), 10) * 30ms);
+  }
+  .stagger > * {
+    @apply animate-item-in;
+    animation-delay: calc(min(var(--i, 0), 10) * 30ms);
+  }
+  /* Variante só de opacidade (filhos com transform controlado, ex.: @dnd-kit) */
+  .stagger-fade > * {
+    @apply animate-item-fade-in;
+    animation-delay: calc(min(var(--i, 0), 10) * 30ms);
+  }
+  /* Posição automática dos filhos de .stagger / .stagger-fade */
+  :is(.stagger, .stagger-fade) > :nth-child(2) { --i: 1; }
+  :is(.stagger, .stagger-fade) > :nth-child(3) { --i: 2; }
+  :is(.stagger, .stagger-fade) > :nth-child(4) { --i: 3; }
+  :is(.stagger, .stagger-fade) > :nth-child(5) { --i: 4; }
+  :is(.stagger, .stagger-fade) > :nth-child(6) { --i: 5; }
+  :is(.stagger, .stagger-fade) > :nth-child(7) { --i: 6; }
+  :is(.stagger, .stagger-fade) > :nth-child(8) { --i: 7; }
+  :is(.stagger, .stagger-fade) > :nth-child(9) { --i: 8; }
+  :is(.stagger, .stagger-fade) > :nth-child(10) { --i: 9; }
+  :is(.stagger, .stagger-fade) > :nth-child(n + 11) { --i: 10; }
+  @media (max-width: 1023px) {
+    .stagger-item,
+    .stagger-item-fade,
+    .stagger-fade > *,
+    .stagger > * {
+      animation-delay: calc(min(var(--i, 0), 6) * 20ms);
+    }
+  }
+
+  /* Remoção: a linha some com fade e encolhe */
+  .is-removing {
+    @apply animate-collapse-out;
+    pointer-events: none;
+  }
+
+  /* Card clicável: eleva no hover (computador) e encolhe no toque */
+  .card-interactive {
+    position: relative;
+    -webkit-tap-highlight-color: transparent;
+    transition:
+      transform 250ms cubic-bezier(0.22, 1, 0.36, 1),
+      border-color 200ms ease-out,
+      background-color 200ms ease-out;
+  }
+  .card-interactive::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    border-radius: inherit;
+    box-shadow: 0 10px 24px -10px rgb(0 0 0 / 0.22), 0 4px 8px -4px rgb(0 0 0 / 0.1);
+    opacity: 0;
+    transition: opacity 250ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .card-interactive .icon-tile {
+    transition: transform 250ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .card-interactive:active {
+    transform: scale(0.985);
+    background-color: hsl(var(--muted) / 0.6);
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .card-interactive:hover {
+      transform: translateY(-2px);
+      border-color: hsl(var(--primary) / 0.3);
+    }
+    .card-interactive:hover::after {
+      opacity: 1;
+    }
+    .card-interactive:hover .icon-tile {
+      transform: scale(1.05);
+    }
+    .card-interactive:active {
+      transform: translateY(-1px) scale(0.985);
+    }
+  }
+  [data-dragging] .card-interactive,
+  .card-interactive[data-dragging] {
+    transform: none !important;
+  }
+
+  /* Ícones dentro de botões (o botão já tem a classe "group") */
+  .icon-nudge,
+  .icon-spin,
+  .icon-pop {
+    transition: transform 250ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  @media (hover: hover) and (pointer: fine) {
+    :is(.group, .group\/btn):hover .icon-nudge {
+      transform: translateX(2px);
+    }
+    :is(.group, .group\/btn):hover .icon-nudge-left {
+      transform: translateX(-2px);
+    }
+    :is(.group, .group\/btn):hover .icon-spin {
+      transform: rotate(90deg);
+    }
+    :is(.group, .group\/btn):hover .icon-spin-full {
+      transform: rotate(180deg);
+    }
+    :is(.group, .group\/btn):hover .icon-pop {
+      transform: translateY(-2px);
+    }
+  }
+  .icon-nudge-left,
+  .icon-spin-full {
+    transition: transform 300ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  /* "Pop" quando um número muda (use key={valor}) */
+  .count-pop {
+    @apply inline-block animate-pop;
+  }
+
+  /* Skeleton com brilho deslizante */
+  .skeleton-shimmer {
+    background-color: hsl(var(--muted));
+    background-image: linear-gradient(
+      90deg,
+      transparent 0%,
+      hsl(var(--background) / 0.55) 50%,
+      transparent 100%
+    );
+    background-size: 200% 100%;
+    @apply animate-shimmer;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .page-enter,
+    .stagger-item,
+    .stagger-item-fade,
+    .stagger-fade > *,
+    .stagger > * {
+      @apply animate-content-in;
+      animation-delay: 0ms !important;
+    }
+    .is-removing {
+      animation: none;
+      opacity: 0;
+      transition: opacity 120ms ease-in;
+    }
+    .card-interactive,
+    .card-interactive:hover,
+    .card-interactive:active,
+    .card-interactive .icon-tile,
+    :is(.group, .group\/btn):hover .icon-nudge,
+    :is(.group, .group\/btn):hover .icon-nudge-left,
+    :is(.group, .group\/btn):hover .icon-spin,
+    :is(.group, .group\/btn):hover .icon-spin-full,
+    :is(.group, .group\/btn):hover .icon-pop {
+      transform: none !important;
+    }
+    .count-pop,
+    .skeleton-shimmer {
+      animation: none;
+    }
+  }
+
+  /* From Uiverse.io by krlozCJ - Login Button Animation */
+  .login-btn-container {
+    position: relative;
+    --size-button: 32px;
+    color: white;
+  }
+
+  .login-btn-input {
+    padding: 0;
+    height: var(--size-button);
+    font-size: 14px;
+    border: none;
+    color: white;
+    outline: none;
+    width: var(--size-button);
+    transition: all 0.4s ease;
+    background-color: #157EE8; /* Tailwind blue-600 */
+    box-shadow: 1px 1px 3px rgba(0,0,0,0.2);
+    border-radius: 0px;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    overflow: hidden;
+    white-space: nowrap;
+    border: none;
+  }
+
+  .login-btn-input:focus,
+  .login-btn-input:hover {
+    width: 100px;
+    padding-left: var(--size-button);
+    padding-right: 12px;
+    background-color: #1d4ed8; /* Tailwind blue-700 */
+  }
+
+  .login-btn-text {
+    margin-left: 4px;
+    color: white;
+    visibility: hidden;
+    opacity: 0;
+    transition: opacity 0.3s ease;
+    font-weight: none;
+  }
+
+  .login-btn-input:hover .login-btn-text,
+  .login-btn-input:focus .login-btn-text {
+    visibility: visible;
+    opacity: 1;
+  }
+
+  .login-btn-container .login-btn-icon {
+    position: absolute;
+    width: var(--size-button);
+    height: var(--size-button);
+    top: 0;
+    left: 0;
+    padding: 8px;
+    pointer-events: none;
+    z-index: 2;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .login-btn-container .login-btn-icon svg {
+    width: 100%;
+    height: 100%;
+    fill: white;
+  }
 }

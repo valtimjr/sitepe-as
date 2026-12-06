@@ -1,0 +1,6 @@
+.split-parent {
+  overflow: hidden;
+  display: inline-block;
+  white-space: normal;
+  word-wrap: break-word;
+}

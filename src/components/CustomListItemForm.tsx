@@ -20,6 +20,9 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import RelatedPartDisplay from './RelatedPartDisplay';
 import PartSearchInput from './PartSearchInput';
 import { SheetFooter } from '@/components/ui/sheet'; // Adicionado SheetFooter
+import { useCompany } from '@/context/CompanyContext';
+import ListIconEditor from '@/components/list-icon/ListIconEditor';
+import type { ListIcon as ListIconData } from '@/types/listIcon';
 
 interface CustomListItemFormProps {
   list: CustomList;
@@ -43,13 +46,16 @@ const formatRelatedPartObject = (part: Part): MangueiraPartDetails => {
 
 const CustomListItemForm: React.FC<CustomListItemFormProps> = ({ list, editingItem, onItemSaved, onClose, allAvailableParts }) => {
   const isMobile = useIsMobile();
+  const { company } = useCompany();
   
   const [formType, setFormType] = useState<'item' | 'subtitle' | 'separator' | 'mangueira'>('item');
   const [formItemName, setFormItemName] = useState('');
   const [formPartCode, setFormPartCode] = useState('');
   const [formDescription, setFormDescription] = useState('');
-  const [formQuantity, setFormQuantity] = useState(1);
+  const [formQuantity, setFormQuantity] = useState<number | "">(1);
+  const [formQuantityError, setFormQuantityError] = useState(false);
   const [formItensRelacionados, setFormItensRelacionados] = useState<RelatedPart[]>([]);
+  const [formIcon, setFormIcon] = useState<ListIconData | null>(null);
   
   const [searchQuery, setSearchQuery] = useState('');
   const [searchResults, setSearchResults] = useState<Part[]>([]);
@@ -87,7 +93,9 @@ const CustomListItemForm: React.FC<CustomListItemFormProps> = ({ list, editingIt
     setFormPartCode('');
     setFormDescription('');
     setFormQuantity(1);
+    setFormQuantityError(false);
     setFormItensRelacionados([]);
+    setFormIcon(null);
     setSearchQuery('');
     setSearchResults([]);
     setSelectedPartFromSearch(null);
@@ -104,6 +112,7 @@ const CustomListItemForm: React.FC<CustomListItemFormProps> = ({ list, editingIt
     if (editingItem) {
       setFormType(editingItem.type || 'item');
       setFormItemName(editingItem.item_name);
+      setFormIcon(editingItem.type === 'subtitle' ? editingItem.icon ?? null : null);
       
       if (editingItem.type === 'mangueira' && editingItem.mangueira_data) {
         const data = editingItem.mangueira_data;
@@ -130,6 +139,7 @@ const CustomListItemForm: React.FC<CustomListItemFormProps> = ({ list, editingIt
         setFormPartCode(editingItem.part_code || '');
         setFormDescription(editingItem.description || '');
         setFormQuantity(editingItem.quantity);
+        setFormQuantityError(false);
         setFormItensRelacionados(editingItem.itens_relacionados || []);
         
         if (editingItem.part_code) {
@@ -145,7 +155,7 @@ const CustomListItemForm: React.FC<CustomListItemFormProps> = ({ list, editingIt
     const fetchSearchResults = async () => {
       if (searchQuery.length > 1) {
         setIsLoadingParts(true);
-        const results = await searchPartsService(searchQuery);
+        const results = await searchPartsService(searchQuery, company);
         setSearchResults(results);
         setIsLoadingParts(false);
       } else {
@@ -156,13 +166,13 @@ const CustomListItemForm: React.FC<CustomListItemFormProps> = ({ list, editingIt
       fetchSearchResults();
     }, 300);
     return () => clearTimeout(handler);
-  }, [searchQuery]);
+  }, [searchQuery, company]);
 
   // Efeito para a busca de peças relacionadas
   useEffect(() => {
     const fetchRelatedSearchResults = async () => {
       if (relatedSearchQuery.length > 1) {
-        const results = await searchPartsService(relatedSearchQuery);
+        const results = await searchPartsService(relatedSearchQuery, company);
         setSearchResultsRelated(results);
       } else {
         setSearchResultsRelated([]);
@@ -172,18 +182,18 @@ const CustomListItemForm: React.FC<CustomListItemFormProps> = ({ list, editingIt
       fetchRelatedSearchResults();
     }, 300);
     return () => clearTimeout(handler);
-  }, [relatedSearchQuery]);
+  }, [relatedSearchQuery, company]);
 
   // Helper to handle search for a specific sub-part
   const handleSubPartSearch = useCallback(async (query: string, setState: React.Dispatch<React.SetStateAction<SubPartSearchState>>) => {
     setState(prev => ({ ...prev, query, isLoading: true }));
     if (query.length > 1) {
-      const results = await searchPartsService(query);
+      const results = await searchPartsService(query, company);
       setState(prev => ({ ...prev, results, isLoading: false }));
     } else {
       setState(prev => ({ ...prev, results: [], isLoading: false }));
     }
-  }, []);
+  }, [company]);
 
   // Effect for Mangueira sub-part searches
   useEffect(() => {
@@ -265,7 +275,7 @@ const CustomListItemForm: React.FC<CustomListItemFormProps> = ({ list, editingIt
   
     const loadingToastId = showLoading('Atualizando nome global da peça...');
     try {
-      await updatePart({ ...selectedPartFromSearch, name: formItemName.trim() });
+      await updatePart({ ...selectedPartFromSearch, name: formItemName.trim() }, company);
       showSuccess('Nome global da peça atualizado com sucesso!');
       setSelectedPartFromSearch(prev => prev ? { ...prev, name: formItemName.trim() } : null);
     } catch (error) {
@@ -393,8 +403,10 @@ const CustomListItemForm: React.FC<CustomListItemFormProps> = ({ list, editingIt
     const trimmedDescription = formDescription.trim();
     const trimmedPartCode = formPartCode.trim();
 
-    if (formType === 'item' && formQuantity <= 0) {
-      showError('A quantidade deve ser maior que zero para itens de peça.');
+    const qtyNum = formQuantity === "" ? 0 : Number(formQuantity);
+    if (formType === 'item' && (formQuantity === "" || isNaN(qtyNum) || qtyNum <= 0)) {
+      setFormQuantityError(true);
+      showError('O valor da quantidade tem que ser maior que "0"');
       return;
     }
     
@@ -439,19 +451,20 @@ const CustomListItemForm: React.FC<CustomListItemFormProps> = ({ list, editingIt
         item_name: finalItemName,
         part_code: formType === 'item' ? trimmedPartCode || null : null,
         description: formType === 'item' ? trimmedDescription || null : null,
-        quantity: formType === 'item' ? formQuantity : 0,
+        quantity: formType === 'item' ? qtyNum : 0,
         order_index: editingItem ? editingItem.order_index : list.items_data?.length ?? 0,
         itens_relacionados: formType === 'item' ? formItensRelacionados : [],
         mangueira_data: undefined,
+        ...(formType === 'subtitle' && formIcon ? { icon: formIcon } : {}),
       };
     }
 
     try {
       if (editingItem) {
-        await updateCustomListItem(list.id, { id: editingItem.id, ...payload } as CustomListItem);
+        await updateCustomListItem(list.id, { id: editingItem.id, ...payload } as CustomListItem, company);
         showSuccess('Item atualizado com sucesso!');
       } else {
-        await addCustomListItem(list.id, payload);
+        await addCustomListItem(list.id, payload, company);
         showSuccess('Item adicionado com sucesso!');
       }
       
@@ -537,6 +550,23 @@ const CustomListItemForm: React.FC<CustomListItemFormProps> = ({ list, editingIt
               </Tooltip>
             )}
           </div>
+        </div>
+      )}
+
+      {formType === 'subtitle' && (
+        <div className="space-y-2" data-testid="subtitle-icon-block">
+          <Label>Ícone</Label>
+          <ListIconEditor
+            name={formItemName || list.title}
+            icon={formIcon}
+            onChange={setFormIcon}
+            fallbackIcon={list.icon ?? null}
+            fallbackName={list.title}
+            autoLabel="Usar ícone da lista"
+            uploadMode="remote"
+            allowLocal={false}
+          />
+          <p className="text-xs text-muted-foreground">Sem ícone próprio, usa o da lista.</p>
         </div>
       )}
 
@@ -639,11 +669,21 @@ const CustomListItemForm: React.FC<CustomListItemFormProps> = ({ list, editingIt
                 id="quantity"
                 type="number"
                 value={formQuantity}
-                onChange={(e) => setFormQuantity(parseInt(e.target.value) || 1)}
-                min="1"
-                required
-                className="w-full"
+                onChange={(e) => {
+                  const val = e.target.value;
+                  if (val === '') {
+                    setFormQuantity('');
+                  } else {
+                    const parsed = parseInt(val, 10);
+                    setFormQuantity(isNaN(parsed) ? '' : parsed);
+                  }
+                  setFormQuantityError(false);
+                }}
+                className={cn("w-full", formQuantityError && "border-destructive focus-visible:ring-destructive")}
               />
+              {formQuantityError && (
+                <p className="text-[10px] text-destructive mt-1">O valor tem que ser maior que "0"</p>
+              )}
             </div>
           </div>
           
@@ -741,11 +781,11 @@ const CustomListItemForm: React.FC<CustomListItemFormProps> = ({ list, editingIt
         </>
       )}
 
-      <SheetFooter>
-        <Button type="button" variant="outline" onClick={onClose}>
+      <SheetFooter className="sticky bottom-0 -mx-1 grid grid-cols-2 gap-2 border-t bg-background px-1 pt-3 pb-[env(safe-area-inset-bottom)] sm:flex sm:space-x-0">
+        <Button type="button" variant="outline" className="h-11 sm:h-10" onClick={onClose}>
           <XCircle className="h-4 w-4 mr-2" /> Cancelar
         </Button>
-        <Button type="submit">
+        <Button type="submit" className="h-11 sm:h-10">
           <Save className="h-4 w-4 mr-2" /> {editingItem ? 'Salvar Alterações' : 'Adicionar Item'}
         </Button>
       </SheetFooter>

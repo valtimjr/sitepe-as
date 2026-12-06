@@ -1,9 +1,10 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Part } from '@/services/partListService';
-import { searchParts as searchPartsService } from '@/services/partListService'; // Importar a função de serviço
-import { Loader2 } from 'lucide-react'; // Adicionado: Importar Loader2
+import { Loader2 } from 'lucide-react';
+import { useFavoriteSuggestions } from '@/hooks/useFavoriteSuggestions';
+import FavoriteSuggestionsList from '@/components/search/FavoriteSuggestionsList';
 
 interface PartSearchInputProps {
   onSearch: (query: string) => void;
@@ -15,55 +16,35 @@ interface PartSearchInputProps {
 
 const PartSearchInput: React.FC<PartSearchInputProps> = ({ onSearch, searchResults, onSelectPart, searchQuery, isLoading }) => {
   const inputRef = useRef<HTMLInputElement>(null);
-  const [isDropdownOpen, setIsDropdownOpen] = useState(false);
-  const [isFocused, setIsFocused] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
+  const [isDropdownOpen, setIsDropdownOpen] = useState(false);
+  const [activated, setActivated] = useState(false);
+  const [activeIndex, setActiveIndex] = useState(-1);
+  const fav = useFavoriteSuggestions({ enabled: activated });
 
-  // Effect para fechar o dropdown quando clicar fora do componente
+  // Favoritos e sugestões que batem com o termo vêm primeiro
+  const displayedResults = useMemo(
+    () => fav.mergeWithResults(searchQuery, searchResults, searchQuery.trim() ? Infinity : undefined),
+    [fav.mergeWithResults, searchQuery, searchResults],
+  );
+
+  useEffect(() => setActiveIndex(-1), [searchQuery]);
+
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
-      if (containerRef.current && !containerRef.current.contains(event.target as Node)) {
-        setIsDropdownOpen(false);
-        setIsFocused(false);
-      }
+      if (containerRef.current && !containerRef.current.contains(event.target as Node)) setIsDropdownOpen(false);
     };
-
     document.addEventListener('mousedown', handleClickOutside);
-    return () => {
-      document.removeEventListener('mousedown', handleClickOutside);
-    };
+    return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
-
-  const handleInputFocus = () => {
-    setIsFocused(true);
-    // Abre o dropdown apenas se houver uma query ativa ou resultados recentes
-    if (searchQuery.length > 0 || searchResults.length > 0) {
-      setIsDropdownOpen(true);
-    }
-  };
-
-  const handleInputBlur = () => {
-    // Pequeno atraso para permitir que os eventos de clique nos itens da lista sejam registrados
-    setTimeout(() => {
-      // Verifica se o foco ainda está dentro do componente (ex: se o usuário clicou em um item da lista)
-      if (!containerRef.current?.contains(document.activeElement)) {
-        setIsFocused(false);
-        setIsDropdownOpen(false);
-      }
-    }, 100);
-  };
 
   const handleSelectAndClose = (part: Part) => {
     onSelectPart(part);
-    // onSearch(''); // Não limpa a query de busca aqui, o componente pai deve controlar isso
-    setIsDropdownOpen(false); // Fecha o dropdown imediatamente
-    if (inputRef.current) {
-      inputRef.current.blur();
-    }
+    setIsDropdownOpen(false);
+    inputRef.current?.blur();
   };
 
-  // A lista de sugestões deve aparecer se o dropdown estiver explicitamente aberto E houver uma query ativa
-  const shouldShowDropdown = isDropdownOpen && searchQuery.length > 0;
+  const hasTerm = searchQuery.trim().length > 0;
 
   return (
     <div className="relative flex w-full items-center space-x-2" ref={containerRef}>
@@ -76,48 +57,56 @@ const PartSearchInput: React.FC<PartSearchInputProps> = ({ onSearch, searchResul
           value={searchQuery}
           onChange={(e) => {
             onSearch(e.target.value);
-            setIsDropdownOpen(true); // Abre o dropdown ao começar a digitar
+            setIsDropdownOpen(true);
           }}
-          onFocus={handleInputFocus}
-          onBlur={handleInputBlur}
+          onFocus={() => {
+            setActivated(true);
+            setIsDropdownOpen(true);
+          }}
+          onBlur={() => {
+            setTimeout(() => {
+              if (!containerRef.current?.contains(document.activeElement)) setIsDropdownOpen(false);
+            }, 150);
+          }}
+          onKeyDown={(e) => {
+            if (!isDropdownOpen || displayedResults.length === 0) return;
+            if (e.key === 'ArrowDown') {
+              e.preventDefault();
+              setActiveIndex((i) => Math.min(i + 1, displayedResults.length - 1));
+            } else if (e.key === 'ArrowUp') {
+              e.preventDefault();
+              setActiveIndex((i) => Math.max(i - 1, 0));
+            } else if (e.key === 'Enter' && displayedResults[activeIndex]) {
+              e.preventDefault();
+              handleSelectAndClose(displayedResults[activeIndex]);
+            } else if (e.key === 'Escape') {
+              setIsDropdownOpen(false);
+            }
+          }}
           className="w-full"
           ref={inputRef}
+          autoComplete="off"
         />
-        {shouldShowDropdown && (
-          <ul className="absolute z-10 w-full bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-md shadow-lg mt-1 max-h-96 overflow-y-auto">
-            {isLoading && searchQuery.length > 0 ? ( // Mostra carregando apenas se houver query
-              <li className="px-4 py-2 text-gray-500 dark:text-gray-400 flex items-center">
+        {isDropdownOpen && activated && (
+          <div className="absolute z-10 w-full bg-card border shadow-lg mt-1 max-h-96 overflow-y-auto">
+            {isLoading && hasTerm ? (
+              <div className="px-4 py-2 text-muted-foreground flex items-center text-sm">
                 <Loader2 className="h-4 w-4 animate-spin mr-2" /> Buscando peças...
-              </li>
-            ) : searchResults.length > 0 ? (
-              searchResults.map((part) => {
-                const mainText = part.name && part.name.trim() !== '' ? part.name : part.descricao;
-                const subText = part.name && part.name.trim() !== '' ? part.descricao : '';
-
-                return (
-                  <li
-                    key={part.id}
-                    className="px-4 py-2 cursor-pointer hover:bg-gray-100 dark:hover:bg-gray-700"
-                    onMouseDown={(e) => e.preventDefault()}
-                    onClick={() => handleSelectAndClose(part)}
-                  >
-                    <div className="flex flex-col">
-                      <span className="font-medium text-sm">
-                        {part.codigo} - {mainText}
-                      </span>
-                      {subText && subText.trim() !== '' && (
-                        <span className="text-xs italic text-muted-foreground">
-                          {subText}
-                        </span>
-                      )}
-                    </div>
-                  </li>
-                );
-              })
+              </div>
+            ) : hasTerm && displayedResults.length === 0 ? (
+              <div className="px-4 py-2 text-sm text-muted-foreground">Nenhuma peça encontrada.</div>
             ) : (
-              <li className="px-4 py-2 text-gray-500 dark:text-gray-400">Nenhuma peça encontrada.</li>
+              <FavoriteSuggestionsList
+                items={displayedResults}
+                isLoading={!hasTerm && fav.isLoading}
+                activeIndex={activeIndex}
+                onActiveIndexChange={setActiveIndex}
+                onSelect={handleSelectAndClose}
+                isFavorite={fav.isFavorite}
+                onToggleFavorite={fav.toggleFavorite}
+              />
             )}
-          </ul>
+          </div>
         )}
       </div>
     </div>

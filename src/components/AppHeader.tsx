@@ -1,308 +1,330 @@
 "use client";
 
-import React, { useState, useEffect, useCallback } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
-import { LogIn, Settings, LogOut, User as UserIcon, Menu, Search, List, ClipboardList, Database, Clock, CalendarDays, ChevronRight, MoreHorizontal } from 'lucide-react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
+import { Link, useNavigate, useLocation } from 'react-router-dom';
+import { Settings, LogIn, LogOut, User as UserIcon, Menu, Search, Loader2, WifiOff, ChevronDown } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { supabase } from '@/integrations/supabase/client';
 import { useSession } from '@/components/SessionContextProvider';
 import { showSuccess, showError } from '@/utils/toast';
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { cn, isInsideListSelector } from "@/lib/utils";
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
   DropdownMenuSeparator,
-  DropdownMenuSub,
-  DropdownMenuSubTrigger,
-  DropdownMenuSubContent,
 } from "@/components/ui/dropdown-menu";
-import { getMenuStructure } from '@/services/customListService';
-import { MenuItem } from '@/types/supabase';
+import { useCompany } from '@/context/CompanyContext';
+import LoginModal from './LoginModal';
+import PartQuickResults, { moveActiveIndex } from '@/components/search/PartQuickResults';
+import { useIsCompact } from '@/hooks/use-compact';
+import { useMobileNav } from '@/context/MobileNavContext';
+import { useHideOnScroll } from '@/hooks/useScrollDirection';
+import { usePartSearch } from '@/hooks/usePartSearch';
+import { useFavoriteSuggestions } from '@/hooks/useFavoriteSuggestions';
+import { saveRecent } from '@/lib/recentSearches';
+import { tap } from '@/lib/haptics';
+
+/** Foco num campo de texto: os atalhos de teclado são ignorados. */
+export const isTypingTarget = (target: EventTarget | null) => {
+  const el = target as HTMLElement | null;
+  if (!el) return false;
+  const tag = el.tagName;
+  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el.isContentEditable;
+};
 
 const AppHeader: React.FC = () => {
-  const { session, user, profile, isLoading, checkPageAccess } = useSession();
+  const { session, isLoading, profile } = useSession();
+  const { company } = useCompany();
   const navigate = useNavigate();
-  const [rootMenuItems, setRootMenuItems] = useState<MenuItem[]>([]);
+  const location = useLocation();
+  const [query, setQuery] = useState('');
+  const [showResults, setShowResults] = useState(false);
+  const [searchActivated, setSearchActivated] = useState(false);
+  const [activeIndex, setActiveIndex] = useState(-1);
+  const [isLoginModalOpen, setIsLoginModalOpen] = useState(false);
+  const isCompact = useIsCompact();
+  const { setMoreOpen, setSearchOpen } = useMobileNav();
+  const isHiddenOnScroll = useHideOnScroll({ enabled: isCompact });
+  const searchContainerRef = useRef<HTMLDivElement>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
 
-  const loadDynamicMenu = useCallback(async () => {
-    try {
-      const structure = await getMenuStructure();
-      setRootMenuItems(structure);
-    } catch (error) {
-      // console.error('Failed to load dynamic menu:', error);
-    }
+  const isLoginPage = location.pathname === '/login';
+  // No Início a busca fica no corpo da página
+  const isHomePage = location.pathname.replace(/\/+$/, '') === `/${company}`;
+  const showHeaderSearch = !isLoginPage && !isHomePage;
+
+  const { parts: rawResults, isLoading: isSearching, catalog } = usePartSearch({
+    query: isCompact || !showHeaderSearch ? '' : query,
+    company,
+    pageSize: 6,
+    singlePage: true,
+  });
+  const fav = useFavoriteSuggestions({ enabled: searchActivated && !isCompact });
+  const searchResults = useMemo(
+    () => (query.trim() ? fav.mergeWithResults(query, rawResults, 3).slice(0, 6) : fav.mergeWithResults('', [])),
+    [fav.mergeWithResults, query, rawResults],
+  );
+  const [isOffline, setIsOffline] = useState(false);
+
+  // Monitor de conexão com o Supabase: só mostra aviso quando cai
+  useEffect(() => {
+    const check = async () => {
+      try {
+        const { error } = await supabase.from('profiles').select('id').limit(1);
+        setIsOffline(!!error && !!error.message?.includes('Fetch'));
+      } catch {
+        setIsOffline(true);
+      }
+    };
+    check();
+    const intervalId = setInterval(check, 10000);
+    const handleOnline = () => check();
+    const handleOffline = () => setIsOffline(true);
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+    return () => {
+      clearInterval(intervalId);
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+    };
   }, []);
 
+  // Fecha os resultados ao clicar fora
   useEffect(() => {
-    loadDynamicMenu();
-  }, [loadDynamicMenu]);
+    const handleClickOutside = (event: MouseEvent) => {
+      const target = event.target as HTMLElement;
+      if (isInsideListSelector(target) || target?.closest?.('.rapid-add-popover-content')) return;
+      if (searchContainerRef.current && !searchContainerRef.current.contains(target)) setShowResults(false);
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
+
+  // Atalho "/": foca a busca principal da página (Início) ou a do topo
+  useEffect(() => {
+    if (isCompact) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey || isTypingTarget(e.target)) return;
+      const primary = document.querySelector<HTMLInputElement>('[data-search-shortcut="primary"]');
+      const target = primary ?? searchInputRef.current;
+      if (!target) return;
+      e.preventDefault();
+      target.focus();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [isCompact]);
+
+  const goToSearch = (term: string) => {
+    const value = term.trim();
+    if (!value) return;
+    saveRecent(value);
+    navigate(`/${company}/search-parts?q=${encodeURIComponent(value)}`);
+    setQuery('');
+    setShowResults(false);
+    setActiveIndex(-1);
+    searchInputRef.current?.blur();
+  };
 
   const handleLogout = async () => {
     try {
       const { error } = await supabase.auth.signOut();
-      if (error) {
-        throw error;
-      }
+      if (error) throw error;
       showSuccess('Você foi desconectado com sucesso!');
+      const protectedPrefixes = ['/admin', '/time-tracking', '/menu-manager', '/settings', '/manage-tags'];
+      if (protectedPrefixes.some(prefix => location.pathname.includes(prefix))) navigate(`/${company}`);
     } catch (error: any) {
-      // console.error('AppHeader: Erro ao desconectar:', error);
       showError(`Erro ao desconectar: ${error.message || 'Detalhes desconhecidos.'}`);
-    } finally {
-      navigate('/login');
     }
   };
 
   const getInitials = (fName: string | null, lName: string | null) => {
-    const first = fName ? fName.charAt(0) : '';
-    const last = lName ? lName.charAt(0) : '';
-    return (first + last).toUpperCase() || <UserIcon className="h-6 w-6" />;
+    const initials = `${fName?.charAt(0) ?? ''}${lName?.charAt(0) ?? ''}`.toUpperCase();
+    return initials || <UserIcon className="h-5 w-5" />;
   };
 
-  // Função recursiva para renderizar submenus
-  const renderDynamicMenu = (items: MenuItem[]) => {
-    return items.map(item => {
-      if (item.children && item.children.length > 0) {
-        return (
-          <DropdownMenuSub key={item.id}>
-            <DropdownMenuSubTrigger>
-              {item.title}
-            </DropdownMenuSubTrigger>
-            <DropdownMenuSubContent sideOffset={2} alignOffset={-5}>
-              {renderDynamicMenu(item.children)}
-            </DropdownMenuSubContent>
-          </DropdownMenuSub>
-        );
-      }
-      
-      // Item final que aponta para uma lista (com ou sem âncora)
-      if (item.list_id) {
-        return (
-          <Link 
-            to={{
-              pathname: `/custom-list/${item.list_id}`,
-              hash: item.hash ? `#${item.hash}` : ''
-            }} 
-            key={item.id}
-          >
-            <DropdownMenuItem>
-              <List className="h-4 w-4 mr-2" /> {item.title}
-            </DropdownMenuItem>
-          </Link>
-        );
-      }
-
-      // Item que não é submenu e não tem link (deve ser evitado no gerenciador)
-      return (
-        <DropdownMenuItem key={item.id} disabled>
-          {item.title} (Sem Link)
-        </DropdownMenuItem>
-      );
-    });
-  };
-
-  // Função para renderizar itens de nível raiz no cabeçalho (desktop)
-  const renderRootItem = (item: MenuItem) => {
-    // Se for um link direto para uma lista
-    if (item.list_id && (!item.children || item.children.length === 0)) {
-      return (
-        <Link to={`/custom-list/${item.list_id}`} key={item.id}>
-          <Button variant="ghost" className="flex items-center gap-1">
-            {item.title}
-          </Button>
-        </Link>
-      );
-    }
-
-    // Se for um item que tem filhos (submenu)
-    if (item.children && item.children.length > 0) {
-      return (
-        <DropdownMenu key={item.id}>
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <DropdownMenuTrigger asChild>
-                <Button variant="ghost" className="flex items-center gap-1">
-                  {item.title}
-                  <ChevronRight className="h-4 w-4 -rotate-90" />
-                </Button>
-              </DropdownMenuTrigger>
-            </TooltipTrigger>
-            <DropdownMenuContent align="start" className="w-64">
-              {renderDynamicMenu(item.children)}
-            </DropdownMenuContent>
-          </Tooltip>
-        </DropdownMenu>
-      );
-    }
-
-    // Item raiz sem link e sem filhos (deve ser evitado)
-    return null;
-  };
-
-  if (isLoading) {
-    return null; // Ou um skeleton de cabeçalho se preferir um carregamento visível
-  }
-
-  const canAccessAdmin = checkPageAccess('/admin');
-  const canAccessTimeTracking = checkPageAccess('/time-tracking');
-  const canAccessMenuManager = checkPageAccess('/menu-manager');
-
-  // Itens de navegação padrão (sempre no dropdown)
-  const standardDropdownItems = [
-    { path: "/search-parts", title: "Pesquisar Peças", icon: Search },
-    { path: "/parts-list", title: "Minha Lista de Peças", icon: List },
-    { path: "/service-orders", title: "Ordens de Serviço", icon: ClipboardList },
-    // CORRIGIDO: Escala Anual agora é um link externo
-    { path: "https://escala.eletricarpm.com.br", title: "Escala Anual", icon: CalendarDays, external: true },
-  ];
-
-  const authDropdownItems = [
-    ...(canAccessTimeTracking ? [{ path: "/time-tracking", title: "Apontamento de Horas", icon: Clock }] : []),
-    ...(canAccessAdmin ? [{ path: "/admin", title: "Gerenciador de Banco de Dados", icon: Database }] : []),
-    ...(canAccessMenuManager ? [{ path: "/menu-manager", title: "Gerenciar Menus", icon: Menu }] : []),
-  ];
-
-  // Filtra itens dinâmicos que são links diretos ou submenus
-  const dynamicMenuLinks = rootMenuItems.filter(item => item.list_id || (item.children && item.children.length > 0));
+  const loginButton = (
+    <>
+      <div className="login-btn-container shrink-0">
+        <button type="button" className="login-btn-input" onClick={() => setIsLoginModalOpen(true)}>
+          <span className="login-btn-text">Entrar</span>
+        </button>
+        <div className="login-btn-icon">
+          <LogIn className="h-4 w-4 text-white" style={{ fill: 'none' }} />
+        </div>
+      </div>
+      <LoginModal isOpen={isLoginModalOpen} onOpenChange={setIsLoginModalOpen} />
+    </>
+  );
 
   return (
-    <header className="sticky top-0 z-50 w-full border-b bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60">
-      <div className="container flex h-16 items-center justify-between px-4 md:px-6">
-        
-        {/* Lado Esquerdo: Banner + Menu Hambúrguer + Menus Dinâmicos Desktop */}
-        <div className="flex items-center gap-2">
-          {/* Banner/Logo */}
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <Link to="/" className="flex items-center gap-2 h-10 shrink-0">
-                <img src="/Banner.png" alt="AutoBoard Banner" className="h-full w-auto" />
-                <span className="sr-only">Página Inicial</span>
-              </Link>
-            </TooltipTrigger>
-            <TooltipContent>Página Inicial</TooltipContent>
-          </Tooltip>
-          
-          {/* Dropdown Menu Principal (Hambúrguer) */}
-          <DropdownMenu>
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <DropdownMenuTrigger asChild>
-                  <Button variant="ghost" className="flex items-center gap-1 shrink-0" aria-label="Abrir Menu de Navegação">
-                    <Menu className="h-5 w-5" />
-                    <span className="hidden sm:inline">Menu</span>
-                  </Button>
-                </DropdownMenuTrigger>
-              </TooltipTrigger>
-              <TooltipContent>Menu de Navegação</TooltipContent>
-            </Tooltip>
-            <DropdownMenuContent align="start" className="w-52 sm:w-64"> {/* Ajuste de largura para mobile */}
-              {/* Navegação Padrão */}
-              {standardDropdownItems.map(item => (
-                item.external ? (
-                  <a href={item.path} target="_blank" rel="noopener noreferrer" key={item.path}>
-                    <DropdownMenuItem>
-                      <item.icon className="h-4 w-4 mr-2" /> {item.title}
-                    </DropdownMenuItem>
-                  </a>
-                ) : (
-                  <Link to={item.path} key={item.path}>
-                    <DropdownMenuItem>
-                      <item.icon className="h-4 w-4 mr-2" /> {item.title}
-                    </DropdownMenuItem>
-                  </Link>
-                )
-              ))}
-              
-              {/* Itens Dinâmicos (dentro do dropdown para mobile/fallback) */}
-              {dynamicMenuLinks.length > 0 && (
-                <>
-                  <DropdownMenuSeparator />
-                  {renderDynamicMenu(dynamicMenuLinks)}
-                </>
-              )}
+    <header
+      className={cn(
+        "sticky top-0 z-50 w-full border-b bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/80 pt-safe transition-transform duration-300 ease-out",
+        isCompact && isHiddenOnScroll && "-translate-y-full"
+      )}
+      data-testid="app-header"
+    >
+      <div className="flex h-14 lg:h-16 items-center gap-2 lg:gap-6 px-2 sm:px-4 lg:px-6">
+        {/* Esquerda: menu (celular), logo e nome */}
+        <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0 lg:w-56">
+          {!isLoginPage && (
+            <Button
+              variant="ghost"
+              size="icon"
+              className="lg:hidden h-10 w-10 shrink-0 p-0 active:bg-muted/80"
+              aria-label="Abrir menu"
+              data-testid="mobile-menu-button"
+              onClick={() => {
+                tap();
+                setMoreOpen(true);
+              }}
+            >
+              <Menu className="h-5 w-5 text-foreground/90" />
+            </Button>
+          )}
+          <Link to={`/${company}`} className="flex items-center gap-2.5 h-7 sm:h-8 lg:h-9 shrink-0" aria-label="Página Inicial">
+            <img src="/Banner.png" alt="AutoBoard" className="h-full w-auto object-contain" />
+          </Link>
+        </div>
 
-              {/* Administração e Time Tracking */}
-              {authDropdownItems.length > 0 && (
-                <>
-                  <DropdownMenuSeparator />
-                  {authDropdownItems.map(item => (
-                    <Link to={item.path} key={item.path}>
-                      <DropdownMenuItem>
-                        <item.icon className="h-4 w-4 mr-2" /> {item.title}
-                      </DropdownMenuItem>
-                    </Link>
-                  ))}
-                </>
-              )}
-            </DropdownMenuContent>
-          </DropdownMenu>
+        {/* Centro: busca fixa (desktop) */}
+        <div className="flex-1 min-w-0">
+          {showHeaderSearch && (
+            <div ref={searchContainerRef} className="relative hidden lg:block max-w-2xl mx-auto">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+              <input
+                ref={searchInputRef}
+                type="search"
+                placeholder="Código, descrição ou tags"
+                aria-label="Pesquisar peças"
+                data-testid="header-search-input"
+                className="h-10 w-full rounded-none border bg-muted/40 pl-9 pr-12 text-sm outline-none transition-colors focus:border-primary focus:bg-background"
+                value={query}
+                onChange={(e) => {
+                  setQuery(e.target.value);
+                  setShowResults(true);
+                  setActiveIndex(-1);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+                    if (!searchResults.length) return;
+                    e.preventDefault();
+                    setShowResults(true);
+                    const step = e.key === 'ArrowDown' ? 1 : -1;
+                    setActiveIndex(i => moveActiveIndex(i, step, searchResults.length));
+                  }
+                  if (e.key === 'Enter') {
+                    const active = showResults ? searchResults[activeIndex] : undefined;
+                    goToSearch(active ? active.codigo : query);
+                  }
+                  if (e.key === 'Escape') {
+                    setShowResults(false);
+                    e.currentTarget.blur();
+                  }
+                }}
+                onFocus={() => {
+                  setSearchActivated(true);
+                  setShowResults(true);
+                }}
+                autoComplete="off"
+              />
+              <span className="kbd pointer-events-none absolute right-3 top-1/2 -translate-y-1/2">/</span>
 
-          {/* Menus Dinâmicos Desktop - Reposicionados aqui */}
-          {dynamicMenuLinks.length > 0 && (
-            <nav className="hidden md:flex items-center gap-1">
-              {dynamicMenuLinks.map(renderRootItem)}
-            </nav>
+              {showResults && searchActivated && (
+                <PartQuickResults
+                  query={query}
+                  parts={searchResults}
+                  isLoading={isSearching}
+                  company={company}
+                  onSelect={part => goToSearch(part.codigo)}
+                  onSeeAll={() => goToSearch(query)}
+                  activeIndex={activeIndex}
+                  onActiveIndexChange={setActiveIndex}
+                  catalogProgress={catalog}
+                  favorites={{ isFavorite: fav.isFavorite, onToggleFavorite: fav.toggleFavorite, isLoading: fav.isLoading }}
+                />
+              )}
+            </div>
           )}
         </div>
 
-        {/* Lado Direito: Status do Usuário/Login (Menus Interativos) */}
-        <div className="flex items-center gap-2 shrink-0">
-          {session ? (
-            <div className="flex items-center gap-2">
-              <span className="font-medium text-sm hidden sm:inline">
-                Olá, {profile?.first_name || 'Usuário'}
-              </span>
-              
-              {/* Avatar (link para configurações) */}
-              <Link to="/settings">
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <Avatar className="h-8 w-8 rounded-full cursor-pointer">
-                      <AvatarImage src={profile?.avatar_url || undefined} alt="Avatar do Usuário" />
-                      <AvatarFallback>{getInitials(profile?.first_name, profile?.last_name)}</AvatarFallback>
-                    </Avatar>
-                  </TooltipTrigger>
-                  <TooltipContent>Configurações</TooltipContent>
-                </Tooltip>
-              </Link>
+        {/* Direita */}
+        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 lg:w-56 lg:justify-end">
+          {!isLoginPage && (
+            <Button
+              variant="ghost"
+              size="icon"
+              className="lg:hidden h-10 w-10 shrink-0 active:bg-muted/80"
+              aria-label="Pesquisar peças"
+              data-testid="mobile-search-button"
+              onClick={() => {
+                tap();
+                setSearchOpen(true);
+              }}
+            >
+              <Search className="h-5 w-5" />
+            </Button>
+          )}
 
-              {/* Menu de Ações do Perfil (Três Pontos) */}
+          {isLoading ? (
+            <Loader2 className="h-4 w-4 text-primary animate-spin" />
+          ) : session ? (
+            <>
+              <Link to={`/${company}/settings`} className="shrink-0 lg:hidden" aria-label="Configurações">
+                <Avatar className="h-8 w-8 border border-border/60">
+                  <AvatarImage src={profile?.avatar_url || undefined} alt="Avatar do Usuário" />
+                  <AvatarFallback className="text-xs font-semibold">{getInitials(profile?.first_name, profile?.last_name)}</AvatarFallback>
+                </Avatar>
+              </Link>
               <DropdownMenu>
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <DropdownMenuTrigger asChild>
-                      <Button variant="ghost" size="icon" className="h-8 w-8">
-                        <MoreHorizontal className="h-4 w-4" />
-                      </Button>
-                    </DropdownMenuTrigger>
-                  </TooltipTrigger>
-                  <TooltipContent>Opções do Perfil</TooltipContent>
-                </Tooltip>
-                <DropdownMenuContent align="end" className="w-48">
+                <DropdownMenuTrigger asChild>
+                  <button
+                    type="button"
+                    className="hidden lg:flex items-center gap-2 h-10 px-2 hover:bg-muted/60 transition-colors"
+                    aria-label="Opções do perfil"
+                  >
+                    <span className="text-sm font-medium truncate max-w-[140px]">Olá, {profile?.first_name || 'Usuário'}</span>
+                    <Avatar className="h-8 w-8 border border-border/60">
+                      <AvatarImage src={profile?.avatar_url || undefined} alt="Avatar do Usuário" />
+                      <AvatarFallback className="text-xs font-semibold">{getInitials(profile?.first_name, profile?.last_name)}</AvatarFallback>
+                    </Avatar>
+                    <ChevronDown className="h-4 w-4 text-muted-foreground" />
+                  </button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="w-48 rounded-none">
                   <DropdownMenuItem asChild>
-                    <Link to="/settings">
+                    <Link to={`/${company}/settings`}>
                       <Settings className="h-4 w-4 mr-2" /> Configurações
                     </Link>
                   </DropdownMenuItem>
                   <DropdownMenuSeparator />
-                  <DropdownMenuItem onClick={handleLogout} className="text-destructive">
+                  <DropdownMenuItem onSelect={handleLogout} className="text-destructive">
                     <LogOut className="h-4 w-4 mr-2" /> Sair
                   </DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
-            </div>
+            </>
           ) : (
-            <Link to="/login">
-              <Button variant="default" size="sm" className="flex items-center gap-1">
-                <LogIn className="h-4 w-4" />
-                <span className="hidden sm:inline">Entrar</span>
-              </Button>
-            </Link>
+            !isLoginPage && loginButton
           )}
         </div>
       </div>
+
+      {isOffline && (
+        <div
+          role="status"
+          className="flex items-center justify-center gap-2 border-t border-amber-200 bg-amber-50 px-4 py-1.5 text-xs text-amber-900 dark:bg-amber-950/30 dark:text-amber-200"
+          data-testid="offline-banner"
+        >
+          <WifiOff className="h-3.5 w-3.5 text-amber-600" />
+          <span><span className="font-semibold">Sem conexão:</span> mostrando dados salvos neste aparelho.</span>
+        </div>
+      )}
     </header>
   );
 };

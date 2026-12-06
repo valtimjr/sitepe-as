@@ -1,106 +1,209 @@
-import React, { useState, useEffect, useCallback } from 'react';
-import { MadeWithDyad } from "@/components/made-with-dyad";
-import PartItemForm from '@/components/PartItemForm'; // Renomeado de PartListItemForm
-import PartsListDisplay from '@/components/PartsListDisplay';
-import { getSimplePartsListItems, SimplePartItem } from '@/services/partListService';
-import { Link } from 'react-router-dom';
-import { Button } from '@/components/ui/button';
-import { ArrowLeft, List } from 'lucide-react';
+import React, { Suspense, lazy, useState, useEffect, useCallback, useRef } from 'react';
+import { useAppRefresh } from '@/hooks/useAppRefresh';
+import { SimplePartItem } from '@/services/partListService';
+import {
+  getListsData,
+  setActiveListId,
+  createList,
+  renameList,
+  duplicateList,
+  deleteList,
+  reorderLists,
+  replaceListItems,
+  setListCover,
+  LocalList,
+} from '@/services/localListStorage';
 import { showSuccess, showError } from '@/utils/toast';
-import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet'; // Importar Sheet
-import { useIsMobile } from '@/hooks/use-mobile'; // Importar o hook useIsMobile
+import { useCompany } from '@/context/CompanyContext';
+import { useIsCompact } from '@/hooks/use-compact';
+import type { ListIcon as ListIconData } from '@/types/listIcon';
+import type { ListCover } from '@/types/listCover';
+import { useSession } from '@/components/SessionContextProvider';
+
+// Celular e computador em pedaços separados: cada um baixa só o seu código
+const PartsListMobile = lazy(() => import('@/components/parts-list/PartsListMobile'));
+const PartsListDesktop = lazy(() => import('@/components/parts-list/PartsListDesktop'));
+
+const SAVE_DELAY_MS = 400;
 
 const PartsList = () => {
+  const { company, branding } = useCompany();
+  const isCompact = useIsCompact();
+  const { profile } = useSession();
+  // Admin/moderador envia ao servidor; os demais guardam a imagem no aparelho
+  const coverUploadMode = profile?.role === 'admin' || profile?.role === 'moderator' ? 'remote' : 'local';
+  const [lists, setLists] = useState<LocalList[]>([]);
+  const [activeList, setActiveList] = useState<LocalList | null>(null);
   const [listItems, setListItems] = useState<SimplePartItem[]>([]);
   const [isLoading, setIsLoading] = useState(true);
-  const [listTitle, setListTitle] = useState('Lista de Peças Simples');
-  
-  // Estados para o formulário de edição em mobile
-  const [editingItem, setEditingItem] = useState<SimplePartItem | null>(null);
-  const [isEditFormOpen, setIsEditFormOpen] = useState(false);
 
-  const isMobile = useIsMobile(); // Usar o hook useIsMobile
+  // Gravação pendente (quantidade com espera de 400 ms)
+  const pendingRef = useRef<{ listId: string; items: SimplePartItem[] } | null>(null);
+  const timerRef = useRef<number>();
+
+  const flushPending = useCallback(async () => {
+    window.clearTimeout(timerRef.current);
+    const pending = pendingRef.current;
+    pendingRef.current = null;
+    if (pending) await replaceListItems(company, pending.listId, pending.items);
+  }, [company]);
 
   useEffect(() => {
-    document.title = "Minha Lista de Peças - AutoBoard";
-  }, []);
+    document.title = `Minha Lista de Peças - AutoBoard (${branding.name})`;
+  }, [branding.name]);
 
-  const loadListItems = useCallback(async () => {
-    setIsLoading(true);
+  // Só a primeira carga mostra "carregando"; recargas não desmontam a tela nem os modais abertos
+  const loadListsAndItems = useCallback(async () => {
     try {
-      const items = await getSimplePartsListItems();
-      setListItems(items);
+      await flushPending();
+      const data = await getListsData(company);
+      setLists(data.lists);
+      const active = data.lists.find(l => l.id === data.activeListId) || data.lists[0];
+      if (active) {
+        setActiveList(active);
+        setListItems(active.items || []);
+      }
     } catch (error) {
-      showError('Erro ao carregar a lista de peças.');
+      showError('Erro ao carregar as listas de peças.');
     } finally {
       setIsLoading(false);
     }
-  }, []);
+  }, [company, flushPending]);
 
   useEffect(() => {
-    loadListItems();
-  }, [loadListItems]);
+    loadListsAndItems();
+  }, [loadListsAndItems]);
 
-  const handleListReordered = (reorderedItems: SimplePartItem[]) => {
-    setListItems(reorderedItems);
-    // A ordem é apenas visual e para exportação/cópia imediata.
+  // Grava o que ficou pendente ao sair da página
+  useEffect(() => {
+    const onHide = () => { flushPending(); };
+    window.addEventListener('pagehide', onHide);
+    return () => {
+      window.removeEventListener('pagehide', onHide);
+      flushPending();
+    };
+  }, [flushPending]);
+
+  useAppRefresh(loadListsAndItems);
+
+  useEffect(() => {
+    const handlePartAdded = () => {
+      loadListsAndItems();
+    };
+    window.addEventListener('part-added-to-list', handlePartAdded);
+    return () => {
+      window.removeEventListener('part-added-to-list', handlePartAdded);
+    };
+  }, [loadListsAndItems]);
+
+  /** Atualiza a tela na hora (otimista) e grava agora ou com espera. */
+  const handleItemsChange = useCallback(
+    (items: SimplePartItem[], opts?: { debounce?: boolean }) => {
+      if (!activeList) return;
+      const listId = activeList.id;
+      const updatedAt = new Date().toISOString();
+      setListItems(items);
+      setActiveList(prev => (prev && prev.id === listId ? { ...prev, items, updatedAt } : prev));
+      setLists(prev => prev.map(l => (l.id === listId ? { ...l, items, updatedAt } : l)));
+      pendingRef.current = { listId, items };
+      window.clearTimeout(timerRef.current);
+      if (opts?.debounce) timerRef.current = window.setTimeout(flushPending, SAVE_DELAY_MS);
+      else flushPending();
+    },
+    [activeList, flushPending],
+  );
+
+  const handleSelectList = async (id: string) => {
+    await flushPending();
+    await setActiveListId(company, id);
+    await loadListsAndItems();
   };
 
-  // Função para abrir o formulário de edição com um item específico
-  const handleOpenEditForm = useCallback((item: SimplePartItem) => {
-    setEditingItem(item);
-    setIsEditFormOpen(true);
-  }, []);
+  const handleCreateList = async (name: string, icon?: ListIconData | null) => {
+    const newList = await createList(company, name, icon);
+    await setActiveListId(company, newList.id);
+    await loadListsAndItems();
+    showSuccess(`Lista "${newList.name}" criada com sucesso!`);
+  };
 
-  // Função para fechar o formulário de edição
-  const handleCloseEditForm = useCallback(() => {
-    setEditingItem(null);
-    setIsEditFormOpen(false);
-    loadListItems(); // Recarrega a lista para refletir as alterações
-  }, [loadListItems]);
+  const handleRenameList = async (id: string, newName: string, icon?: ListIconData | null) => {
+    await renameList(company, id, newName, icon);
+    await loadListsAndItems();
+    showSuccess('Lista atualizada com sucesso!');
+  };
+
+  const handleDuplicateList = async (id: string) => {
+    await flushPending();
+    await duplicateList(company, id);
+    await loadListsAndItems();
+    showSuccess('Lista duplicada com sucesso!');
+  };
+
+  const handleDeleteList = async (id: string) => {
+    try {
+      await flushPending();
+      await deleteList(company, id);
+      await loadListsAndItems();
+      showSuccess('Lista excluída com sucesso!');
+    } catch (error: any) {
+      showError(error.message || 'Erro ao excluir lista.');
+    }
+  };
+
+  const handleReorderLists = async (orderedIds: string[]) => {
+    await reorderLists(company, orderedIds);
+    await loadListsAndItems();
+  };
+
+  const handleCoverChange = async (cover: ListCover | null) => {
+    if (!activeList) return;
+    try {
+      await flushPending();
+      await setListCover(company, activeList.id, cover);
+      await loadListsAndItems();
+    } catch {
+      showError('Erro ao salvar a capa.');
+    }
+  };
 
   return (
-    <div className="min-h-screen flex flex-col items-center p-4 bg-background text-foreground">
-      <h1 className="text-4xl font-extrabold mb-8 mt-8 text-center text-primary dark:text-primary flex items-center gap-3">
-        <List className="h-8 w-8 text-primary" />
-        Minha Lista de Peças
-      </h1>
-      {isLoading ? (
-        <p className="text-center text-muted-foreground py-8">Carregando sua lista de peças...</p>
+    <Suspense fallback={<div className="min-h-screen bg-background" />}>
+      {isCompact ? (
+        <PartsListMobile
+          lists={lists}
+          activeList={activeList}
+          items={listItems}
+          isLoading={isLoading}
+          onItemsChange={handleItemsChange}
+          onReload={loadListsAndItems}
+          onSelectList={handleSelectList}
+          onCreateList={handleCreateList}
+          onRenameList={handleRenameList}
+          onDuplicateList={handleDuplicateList}
+          onDeleteList={handleDeleteList}
+          onReorderLists={handleReorderLists}
+          onCoverChange={handleCoverChange}
+          coverUploadMode={coverUploadMode}
+        />
       ) : (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 w-full max-w-6xl">
-          {/* O formulário de adição permanece no lado esquerdo */}
-          <PartItemForm onItemAdded={loadListItems} /> 
-          <PartsListDisplay 
-            listItems={listItems} 
-            onListChanged={loadListItems} 
-            onListReordered={handleListReordered}
-            listTitle={listTitle} 
-            onTitleChange={setListTitle} 
-            onOpenEditForm={handleOpenEditForm} // Passa a função para abrir o formulário de edição
-          />
-        </div>
+        <PartsListDesktop
+          lists={lists}
+          activeList={activeList}
+          items={listItems}
+          isLoading={isLoading}
+          onItemsChange={handleItemsChange}
+          onReload={loadListsAndItems}
+          onSelectList={handleSelectList}
+          onCreateList={handleCreateList}
+          onRenameList={handleRenameList}
+          onDuplicateList={handleDuplicateList}
+          onDeleteList={handleDeleteList}
+          onReorderLists={handleReorderLists}
+          onCoverChange={handleCoverChange}
+          coverUploadMode={coverUploadMode}
+        />
       )}
-      <MadeWithDyad />
-
-      {/* Sheet para o formulário de edição em mobile */}
-      {isMobile && (
-        <Sheet open={isEditFormOpen} onOpenChange={setIsEditFormOpen}>
-          <SheetContent side="right" className="w-full sm:max-w-lg overflow-y-auto">
-            <SheetHeader>
-              <SheetTitle>{editingItem ? 'Editar Item' : 'Adicionar Item'}</SheetTitle>
-            </SheetHeader>
-            <div className="py-4">
-              <PartItemForm 
-                editingItem={editingItem} 
-                onItemAdded={handleCloseEditForm} // Chama handleCloseEditForm após adicionar/editar
-                onCloseEdit={handleCloseEditForm} // Permite fechar o formulário
-              />
-            </div>
-          </SheetContent>
-        </Sheet>
-      )}
-    </div>
+    </Suspense>
   );
 };
 

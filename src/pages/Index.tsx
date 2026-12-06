@@ -1,177 +1,246 @@
-import React, { useEffect } from 'react';
-import { Link } from 'react-router-dom';
-import { MadeWithDyad } from "@/components/made-with-dyad";
-import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { Database, Home, Clock, Search, List, ClipboardList, CalendarDays, FileText, Menu } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import { format } from 'date-fns';
+import { ptBR } from 'date-fns/locale';
+import { ArrowRight, Database, Clock, List, CalendarDays, Menu, type LucideIcon } from 'lucide-react';
+import { Skeleton } from '@/components/ui/skeleton';
 import { useSession } from '@/components/SessionContextProvider';
-import { getParts, getAfsFromService } from '@/services/partListService';
+import { getAfsFromService, getApontamentos } from '@/services/partListService';
+import HomeSearch from '@/components/home/HomeSearch';
+import HomeOsTodayCard from '@/components/home/HomeOsTodayCard';
+import { getListsData, type LocalList } from '@/services/localListStorage';
+import { getMenuStructure } from '@/services/customListService';
+import { useCompany } from '@/context/CompanyContext';
+import { useIsCompact } from '@/hooks/use-compact';
+import HomeMenuRow from '@/components/home/HomeMenuRow';
+import RecentSearchesList from '@/components/part-search/RecentSearchesList';
+import ListIcon from '@/components/list-icon/ListIcon';
+import ListCover from '@/components/list-cover/ListCover';
+import Stagger from '@/components/motion/Stagger';
+import { isVisibleMenuItem } from '@/components/mobile/MobileListBrowser';
+import { getOperationalDate } from '@/lib/utils';
+import { summarizeMonth, formatDuration as formatHours } from '@/lib/timesheet';
+import { clearRecent, loadRecent, saveRecent } from '@/lib/recentSearches';
+
+interface HomeItem {
+  key: string;
+  to: string;
+  external?: boolean;
+  img: string;
+  icon: LucideIcon;
+  title: string;
+  subtitle?: string;
+}
+
+interface HomeSummary {
+  catalog?: string;
+  lists?: string;
+  timesheet?: string;
+  activeList?: LocalList;
+}
+
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+const HomeSkeleton = () => (
+  <div className="space-y-6" data-testid="home-skeleton" aria-label="Carregando início">
+    <Skeleton className="h-12 w-full rounded-none" />
+    <div className="grid grid-cols-2 gap-3">
+      {[0, 1, 2, 3, 4, 5].map(i => (
+        <Skeleton key={i} className="h-[74px] w-full rounded-none" />
+      ))}
+    </div>
+    <div className="grid grid-cols-2 gap-6">
+      <Skeleton className="h-48 w-full rounded-none" />
+      <Skeleton className="h-48 w-full rounded-none" />
+    </div>
+  </div>
+);
 
 const Index = () => {
-  const { checkPageAccess, session } = useSession();
-
-  useEffect(() => {
-    document.title = "Início - AutoBoard";
-  }, []);
-
-  // Efeito para pré-carregar dados em segundo plano
-  useEffect(() => {
-    const prefetchAllData = async () => {
-      try {
-        // Inicia o carregamento de peças e AFs em paralelo
-        await Promise.all([
-          getParts(),
-          getAfsFromService()
-        ]);
-        // console.log("Pré-carregamento de dados em segundo plano concluído.");
-      } catch (error) {
-        console.warn("Falha no pré-carregamento de dados em segundo plano. Os dados serão carregados sob demanda.", error);
-      }
-    };
-
-    // Executa a função de pré-carregamento uma vez quando o componente é montado
-    prefetchAllData();
-  }, []); // O array de dependências vazio garante que isso rode apenas uma vez
+  const { checkPageAccess, session, user } = useSession();
+  const { company, branding } = useCompany();
+  const isCompact = useIsCompact();
+  const navigate = useNavigate();
+  const [summary, setSummary] = useState<HomeSummary | null>(null);
+  const [recent, setRecent] = useState<string[]>(() => loadRecent());
 
   const canAccessAdmin = checkPageAccess('/admin');
   const canAccessTimeTracking = checkPageAccess('/time-tracking');
-  // Acesso ao catálogo de menus agora verifica a permissão da rota
-  const canAccessCustomMenu = checkPageAccess('/custom-menu-view'); 
+
+  useEffect(() => {
+    document.title = `Início - AutoBoard (${branding.name})`;
+  }, [branding.name]);
+
+  // O catálogo de peças é sincronizado no layout (usePartsCatalogSync)
+  useEffect(() => {
+    getAfsFromService(company).catch(error => {
+      console.warn('Falha no pré-carregamento de dados em segundo plano.', error);
+    });
+  }, [company]);
+
+  // Resumos ao vivo dos atalhos (só no computador)
+  useEffect(() => {
+    if (isCompact) return;
+    let cancelled = false;
+    const today = getOperationalDate();
+
+    const load = async () => {
+      const [listsData, menu, apontamentos] = await Promise.all([
+        getListsData(company).catch(() => null),
+        getMenuStructure(company).catch(() => null),
+        session && user && canAccessTimeTracking
+          ? getApontamentos(user.id, format(today, 'yyyy-MM'), company).catch(() => null)
+          : Promise.resolve(null),
+      ]);
+      if (cancelled) return;
+
+      const next: HomeSummary = {};
+      if (menu) {
+        const categories = menu.filter(isVisibleMenuItem).length;
+        next.catalog = plural(categories, 'categoria', 'categorias');
+      }
+      if (listsData) {
+        const parts = listsData.lists.reduce((sum, l) => sum + (l.items?.length || 0), 0);
+        next.lists = `${plural(listsData.lists.length, 'lista', 'listas')} · ${plural(parts, 'peça', 'peças')}`;
+        next.activeList = listsData.lists.find(l => l.id === listsData.activeListId) ?? listsData.lists[0];
+      }
+      if (apontamentos) {
+        const month = format(today, 'MMMM', { locale: ptBR });
+        const { totalMinutes } = summarizeMonth(apontamentos, format(today, 'yyyy-MM'));
+        next.timesheet = `${month.charAt(0).toUpperCase() + month.slice(1)} · ${formatHours(totalMinutes)}`;
+      }
+      setSummary(next);
+    };
+
+    load();
+    return () => {
+      cancelled = true;
+    };
+  }, [isCompact, company, session, user, canAccessTimeTracking]);
+
+  const homeItems: HomeItem[] = [
+    { key: 'catalog', to: `/${company}/custom-menu-view`, img: '11.png', icon: Menu, title: 'Catálogo de Peças', subtitle: summary?.catalog },
+    { key: 'parts-list', to: `/${company}/parts-list`, img: '8.png', icon: List, title: 'Minha Lista de Peças', subtitle: summary?.lists },
+    { key: 'schedule', to: 'https://escala.eletricarpm.com.br', external: true, img: '9.png', icon: CalendarDays, title: 'Escala Anual', subtitle: 'Abre em nova aba' },
+    ...(canAccessTimeTracking
+      ? [{ key: 'time-tracking', to: `/${company}/time-tracking`, img: '10.png', icon: Clock, title: 'Apontamento de Horas', subtitle: summary?.timesheet }]
+      : []),
+    ...(canAccessAdmin
+      ? [{ key: 'admin', to: `/${company}/admin`, img: '7.png', icon: Database, title: 'Painel Administração', subtitle: 'Usuários, peças e menus' }]
+      : []),
+  ];
+
+  const goToSearch = (term: string) => {
+    const value = term.trim();
+    if (!value) return;
+    setRecent(saveRecent(value));
+    navigate(`/${company}/search-parts?q=${encodeURIComponent(value)}`);
+  };
+
+  if (isCompact) {
+    return (
+      <div className="min-h-screen flex flex-col items-center p-4 bg-background text-foreground bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-primary/5 via-background to-background">
+        <h1 className="mb-4 mt-2 text-center flex flex-col items-center gap-4">
+          <img src={branding.logo} alt={branding.name} className="h-16 w-auto object-contain opacity-90" />
+        </h1>
+        <HomeOsTodayCard size="sm" className="mb-3 w-full max-w-xl" />
+        <nav className="stagger flex flex-col gap-2 w-full max-w-xl" aria-label="Menu inicial" data-testid="home-menu">
+          {homeItems.map(item => (
+            <HomeMenuRow key={item.key} to={item.to} external={item.external} img={item.img} icon={item.icon} title={item.title} />
+          ))}
+        </nav>
+      </div>
+    );
+  }
+
+  const activeList = summary?.activeList;
+  const preview = activeList?.items.slice(0, 3) ?? [];
 
   return (
-    <div className="min-h-screen flex flex-col items-center p-4 bg-background text-foreground">
-      <h1 className="text-5xl font-extrabold mb-12 mt-8 text-center text-primary dark:text-primary flex items-center gap-4">
-        <Home className="h-10 w-10 text-primary" />
-        Bem-vindo ao AutoBoard
-      </h1>
-
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8 w-full max-w-6xl">
-        {/* 1. Ordens de Serviço (MOVido para a primeira posição) */}
-        <Card className="text-center">
-          <CardHeader>
-            <CardTitle className="text-2xl flex items-center justify-center gap-2">
-              <ClipboardList className="h-6 w-6" /> Ordens de Serviço
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            <p className="mb-6 text-muted-foreground">
-              Visualize e gerencie as ordens de serviço com suas peças associadas.
-            </p>
-            <Link to="/service-orders">
-              <Button className="w-full">Ir para Ordens</Button>
-            </Link>
-          </CardContent>
-        </Card>
-
-        {/* 2. Pesquisar Peças */}
-        <Card className="text-center">
-          <CardHeader>
-            <CardTitle className="text-2xl flex items-center justify-center gap-2">
-              <Search className="h-6 w-6" /> Pesquisar Peças
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            <p className="mb-6 text-muted-foreground">
-              Encontre rapidamente qualquer peça automotiva por código ou descrição.
-            </p>
-            <Link to="/search-parts">
-              <Button className="w-full">Ir para Pesquisa</Button>
-            </Link>
-          </CardContent>
-        </Card>
-
-        {/* 3. Catálogo de Peças */}
-        {canAccessCustomMenu && (
-          <Card className="text-center">
-            <CardHeader>
-              <CardTitle className="text-2xl flex items-center justify-center gap-2">
-                <Menu className="h-6 w-6" /> Catálogo de Peças
-              </CardTitle>
-            </CardHeader>
-            <CardContent>
-              <p className="mb-6 text-muted-foreground">
-                Navegue pelas listas de peças personalizadas em uma estrutura de menu.
-              </p>
-              <Link to="/custom-menu-view">
-                <Button className="w-full">Ver Catálogo</Button>
-              </Link>
-            </CardContent>
-          </Card>
-        )}
-
-        {/* 4. Minha Lista de Peças */}
-        <Card className="text-center">
-          <CardHeader>
-            <CardTitle className="text-2xl flex items-center justify-center gap-2">
-              <List className="h-6 w-6" /> Minha Lista de Peças
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            <p className="mb-6 text-muted-foreground">
-              Gerencie sua lista de peças, adicione novos itens e exporte para PDF.
-            </p>
-            <Link to="/parts-list">
-              <Button className="w-full">Ir para Lista</Button>
-            </Link>
-          </CardContent>
-        </Card>
-        
-        {/* 5. Escala Anual - AGORA ABRE EM NOVA ABA */}
-        <Card className="text-center">
-          <CardHeader>
-            <CardTitle className="text-2xl flex items-center justify-center gap-2">
-              <CalendarDays className="h-6 w-6" /> Escala Anual
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            <p className="mb-6 text-muted-foreground">
-              Visualize a escala de turnos rotativos para o ano inteiro.
-            </p>
-            <a href="https://escala.eletricarpm.com.br" target="_blank" rel="noopener noreferrer">
-              <Button className="w-full">Ver Escala</Button>
-            </a>
-          </CardContent>
-        </Card>
-
-        {/* 6. Apontamento de Horas */}
-        {canAccessTimeTracking && (
-          <Card className="text-center">
-            <CardHeader>
-              <CardTitle className="text-2xl flex items-center justify-center gap-2">
-                <Clock className="h-6 w-6" /> Apontamento de Horas
-              </CardTitle>
-            </CardHeader>
-            <CardContent>
-              <p className="mb-6 text-muted-foreground">
-                Registre suas horas de entrada e saída para controle mensal.
-              </p>
-              <Link to="/time-tracking">
-                <Button className="w-full">Fazer Apontamento</Button>
-              </Link>
-            </CardContent>
-          </Card>
-        )}
-
-        {/* 7. Gerenciador de Banco de Dados */}
-        {canAccessAdmin && (
-          <Card className="text-center">
-            <CardHeader>
-              <CardTitle className="text-2xl flex items-center justify-center gap-2">
-                <Database className="h-6 w-6" /> Gerenciador de Banco de Dados
-              </CardTitle>
-            </CardHeader>
-            <CardContent>
-              <p className="mb-6 text-muted-foreground">
-                Adicione, edite e gerencie peças e AFs diretamente no banco de dados.
-              </p>
-              <Link to="/admin">
-                <Button className="w-full">Acessar Gerenciador</Button>
-              </Link>
-            </CardContent>
-          </Card>
-        )}
+    <div className="page-shell max-w-5xl">
+      <div className="mb-6 flex items-center">
+        <img src={branding.logo} alt={branding.name} className="h-12 w-auto object-contain" />
+        <h1 className="sr-only">Início</h1>
       </div>
-      <MadeWithDyad />
+
+      {!summary ? (
+        <HomeSkeleton />
+      ) : (
+        <Stagger className="space-y-6">
+          <HomeSearch company={company} onSearch={goToSearch} />
+
+          <HomeOsTodayCard size="md" />
+
+          <section>
+            <span className="section-label mb-2 block">Atalhos</span>
+            <nav className="stagger grid grid-cols-2 gap-3" aria-label="Menu inicial" data-testid="home-menu">
+              {homeItems.map(item => (
+                <HomeMenuRow
+                  key={item.key}
+                  to={item.to}
+                  external={item.external}
+                  img={item.img}
+                  icon={item.icon}
+                  title={item.title}
+                  subtitle={item.subtitle}
+                />
+              ))}
+            </nav>
+          </section>
+
+          <div className="grid grid-cols-2 gap-6 items-start">
+            <section data-testid="home-continue">
+              <span className="section-label mb-2 block">Continuar</span>
+              {activeList ? (
+                <div className="flat-card overflow-hidden">
+                  {activeList.cover && <ListCover cover={activeList.cover} className="h-20" />}
+                  <div className="flex items-center gap-3 px-4 py-3 border-b">
+                    <ListIcon name={activeList.name} icon={activeList.icon} size="sm" className="shrink-0" />
+                    <div className="min-w-0 flex-1">
+                      <p className="font-bold text-primary truncate">{activeList.name}</p>
+                      <p className="text-xs text-muted-foreground">{plural(activeList.items.length, 'peça', 'peças')}</p>
+                    </div>
+                  </div>
+                  {preview.length > 0 ? (
+                    <ul className="divide-y">
+                      {preview.map(item => (
+                        <li key={item.id} className="flex items-center gap-3 px-4 py-2 text-sm">
+                          <span className="min-w-0 flex-1 truncate">
+                            <span className="font-semibold">{item.codigo_peca || 'S/ Cód'}</span>
+                            <span className="text-muted-foreground"> · {item.descricao || 'S/ Desc'}</span>
+                          </span>
+                          <span className="font-bold tabular-nums">{item.quantidade ?? 1}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="px-4 py-3 text-sm text-muted-foreground">A lista está vazia.</p>
+                  )}
+                  <Link
+                    to={`/${company}/parts-list`}
+                    className="group flex items-center justify-end gap-1 border-t px-4 py-2.5 text-sm font-semibold text-primary transition-colors hover:bg-primary/5"
+                  >
+                    Abrir lista <ArrowRight className="icon-nudge h-4 w-4" />
+                  </Link>
+                </div>
+              ) : (
+                <p className="flat-card px-4 py-6 text-sm text-muted-foreground">Nenhuma lista ainda.</p>
+              )}
+            </section>
+
+            <section className="flat-card">
+              <RecentSearchesList
+                recent={recent}
+                onSelect={goToSearch}
+                onClear={() => {
+                  clearRecent();
+                  setRecent([]);
+                }}
+              />
+            </section>
+          </div>
+        </Stagger>
+      )}
     </div>
   );
 };

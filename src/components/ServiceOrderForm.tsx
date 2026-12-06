@@ -1,626 +1,768 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+"use client";
+
+import React, { useState, useEffect, useReducer, useRef, useLayoutEffect, useMemo } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { Part, addServiceOrderItem, getParts, searchParts as searchPartsService, updatePart, getAfsFromService, Af, updateServiceOrderItem, deleteServiceOrderItem, ServiceOrderItem } from '@/services/partListService';
-import PartSearchInput from './PartSearchInput';
+import { getAfsFromService, Af } from '@/services/partListService';
 import AfSearchInput from './AfSearchInput';
-import { showSuccess, showError } from '@/utils/toast';
-import { Save, Plus, FilePlus, XCircle, Loader2, Tag } from 'lucide-react';
+import { showError } from '@/utils/toast';
+import { Save, XCircle, Truck, Check, X } from 'lucide-react';
 import { Textarea } from '@/components/ui/textarea';
-import { Separator } from '@/components/ui/separator';
+import { ServiceOrderData } from '@/types/supabase';
+import { v4 as uuidv4 } from 'uuid';
+import { useCompany } from '@/context/CompanyContext';
 import { cn } from '@/lib/utils';
-import { useSession } from '@/components/SessionContextProvider'; // Importar useSession
-import { useIsMobile } from '@/hooks/use-mobile'; // Importar useIsMobile
-import RelatedPartDisplay from './RelatedPartDisplay';
-import { ScrollArea } from './ui/scroll-area';
-import { RelatedPart } from '@/types/supabase';
-
-interface ServiceOrderDetails {
-  af: string;
-  os?: number;
-  hora_inicio?: string;
-  hora_final?: string;
-  servico_executado?: string;
-  createdAt?: Date;
-}
-
-type FormMode = 'create-new-so' | 'add-part-to-existing-so' | 'edit-part' | 'edit-so-details';
+import { Checkbox } from '@/components/ui/checkbox';
+import { Switch } from '@/components/ui/switch';
+import { useSession } from '@/components/SessionContextProvider';
+import { supabase } from '@/integrations/supabase/client';
+import { validateTimesAgainstShift } from '@/services/shiftService';
+import { useIsCompact } from '@/hooks/use-compact';
+import { useKeyboardOpen } from '@/hooks/useKeyboardOpen';
+import OsTypeToggle from '@/components/service-orders/OsTypeToggle';
+import OsPartsSection, { partsReducer } from '@/components/service-orders/OsPartsSection';
+import OsPanelParts from '@/components/service-orders/desktop/OsPanelParts';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 
 interface ServiceOrderFormProps {
-  onItemAdded: () => void;
-  onNewServiceOrder: () => void;
-  listItems: ServiceOrderItem[]; // Ainda necessário para a lógica de item em branco
-  onClose?: () => void; // Para fechar o Sheet/Dialog
-  
-  mode: FormMode; // Modo explícito do formulário
-  initialSoData?: ServiceOrderDetails | null; // Dados da OS (para criar nova, editar detalhes, adicionar peça)
-  initialPartData?: ServiceOrderItem | null; // Dados da peça (apenas para editar peça)
+  initialData: ServiceOrderData | null;
+  onSave: (data: ServiceOrderData) => void;
+  onCancel: () => void;
+  existingOsList?: ServiceOrderData[];
+  selectedDate: Date;
+  /** Hora de início sugerida para uma OS nova (ação "Nova OS a partir de..."). */
+  initialStartTime?: string;
+  /** Hora final sugerida para uma OS nova (ex.: registrar OS numa espera). */
+  initialEndTime?: string;
+  /** Avisa se há alterações não salvas (para pedir confirmação ao fechar). */
+  onDirtyChange?: (dirty: boolean) => void;
+  /** "sheet": gaveta do celular. "panel": coluna ao lado da lista no computador. */
+  variant?: 'sheet' | 'panel';
 }
 
-const ServiceOrderForm: React.FC<ServiceOrderFormProps> = ({ 
-  onItemAdded, 
-  onNewServiceOrder, 
-  listItems, 
-  onClose, 
-  mode, 
-  initialSoData, 
-  initialPartData, 
+const nowHHMM = () => {
+  const d = new Date();
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+};
+
+const TIME_REGEX = /^([0-1]?[0-9]|2[0-3]):[0-5][0-9]$/;
+
+const toMinutes = (time: string) => {
+  const [h, m] = time.split(':').map(Number);
+  return h * 60 + m;
+};
+
+/** Duração entre dois horários (passa da meia-noite), ex.: "2h30" ou "45min". */
+const formatSpan = (start: string, end: string) => {
+  if (!TIME_REGEX.test(start) || !TIME_REGEX.test(end)) return '';
+  let minutes = toMinutes(end) - toMinutes(start);
+  if (minutes < 0) minutes += 24 * 60;
+  if (minutes === 0) return '';
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  if (!h) return `${m}min`;
+  return m ? `${h}h${String(m).padStart(2, '0')}` : `${h}h`;
+};
+
+/** Rola até o campo e dá foco nele (ou no primeiro campo dentro do bloco). */
+const focusField = (el: HTMLElement | null) => {
+  if (!el) return;
+  el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  const target = el.matches('input, textarea') ? el : el.querySelector<HTMLElement>('input, textarea');
+  target?.focus({ preventScroll: true });
+};
+
+const SectionTitle: React.FC<{ children: React.ReactNode }> = ({ children }) => (
+  <h3 className="text-xs font-bold uppercase tracking-wide text-muted-foreground">{children}</h3>
+);
+
+const ServiceOrderForm: React.FC<ServiceOrderFormProps> = ({
+  initialData,
+  onSave,
+  onCancel,
+  existingOsList,
+  selectedDate,
+  initialStartTime,
+  initialEndTime,
+  onDirtyChange,
+  variant = 'sheet',
 }) => {
-  const { checkPageAccess } = useSession();
-  const isMobile = useIsMobile();
-  const [selectedPart, setSelectedPart] = useState<Part | null>(null);
-  const [quantidade, setQuantidade] = useState<number>(1);
-  const [af, setAf] = useState('');
-  const [os, setOs] = useState<number | undefined>(undefined);
-  const [horaInicio, setHoraInicio] = useState<string>('');
-  const [horaFinal, setHoraFinal] = useState<string>('');
-  const [servicoExecutado, setServicoExecutado] = useState<string>('');
-  const [searchQuery, setSearchQuery] = useState('');
-  const [searchResults, setSearchResults] = useState<Part[]>([]);
-  const [allAvailableParts, setAllAvailableParts] = useState<Part[]>([]);
-  const [isLoadingParts, setIsLoadingParts] = useState(true);
-  const [editedTags, setEditedTags] = useState<string>('');
-  const [isOsInvalid, setIsOsInvalid] = useState(false);
-  const [allAvailableAfs, setAllAvailableAfs] = useState<Af[]>([]);
-  const [isLoadingAfs, setIsLoadingAfs] = useState(true);
-
-  const allAvailablePartsMap = useMemo(() => {
-    const map = new Map<string, Part>();
-    allAvailableParts.forEach(part => {
-      map.set(part.codigo, part);
-    });
-    return map;
-  }, [allAvailableParts]);
+  const isCompact = useIsCompact();
+  const isPanel = variant === 'panel';
+  const formRef = useRef<HTMLFormElement>(null);
+  const keyboardOpen = useKeyboardOpen();
+  const { company } = useCompany();
+  const { profile } = useSession();
+  
+  const [userShift, setUserShift] = useState<any>(null);
 
   useEffect(() => {
-    const loadInitialData = async () => {
-      setIsLoadingParts(true);
-      const parts = await getParts();
-      setAllAvailableParts(parts);
-      setIsLoadingParts(false);
-
-      setIsLoadingAfs(true);
-      const afs = await getAfsFromService();
-      setAllAvailableAfs(afs);
-      setIsLoadingAfs(false);
-    };
-    loadInitialData();
-  }, []);
-
-  const resetPartFields = useCallback(() => {
-    setSelectedPart(null);
-    setQuantidade(1);
-    setSearchQuery('');
-    setSearchResults([]);
-    setEditedTags('');
-  }, []);
-
-  const resetAllFieldsInternal = useCallback(() => {
-    resetPartFields();
-    setAf('');
-    setOs(undefined);
-    setHoraInicio('');
-    setHoraFinal('');
-    setServicoExecutado('');
-    setIsOsInvalid(false);
-  }, [resetPartFields]);
-
-  // Efeito para inicializar o formulário com base no `mode` e `initial` props
-  useEffect(() => {
-    resetAllFieldsInternal(); // Sempre reseta tudo primeiro
-
-    if (initialSoData) {
-      setAf(initialSoData.af);
-      setOs(initialSoData.os);
-      setHoraInicio(initialSoData.hora_inicio || '');
-      setHoraFinal(initialSoData.hora_final || '');
-      setServicoExecutado(initialSoData.servico_executado || '');
-    }
-
-    if (mode === 'edit-part' && initialPartData) {
-      setQuantidade(initialPartData.quantidade ?? 1);
-      const partFromInitial = initialPartData.codigo_peca ? allAvailablePartsMap.get(initialPartData.codigo_peca) : null;
-      setSelectedPart(partFromInitial || null);
-      setEditedTags(partFromInitial?.tags || '');
-      setSearchQuery(initialPartData.codigo_peca || ''); 
-    } else if (mode === 'add-part-to-existing-so') {
-      setQuantidade(1); // Quantidade padrão para nova peça
-      resetPartFields(); // Limpa campos de peça para nova adição
-    } else if (mode === 'create-new-so' || mode === 'edit-so-details') {
-      resetPartFields(); // Não há peça sendo adicionada/editada nestes modos inicialmente
-    }
-
-    setIsOsInvalid(false);
-  }, [mode, initialSoData, initialPartData, allAvailablePartsMap, resetAllFieldsInternal, resetPartFields]);
-
-
-  useEffect(() => {
-    const fetchSearchResults = async () => {
-      if (searchQuery.length > 1) {
-        setIsLoadingParts(true);
-        const results = await searchPartsService(searchQuery);
-        setSearchResults(results);
-        setIsLoadingParts(false);
-      } else {
-        setSearchResults([]);
+    const fetchUserShift = async () => {
+      if (!profile?.shift_code || !company) return;
+      try {
+        const { data, error } = await supabase
+          .from('shifts')
+          .select('id, name, ref_code, entry_time, exit_time')
+          .eq('ref_code', profile.shift_code)
+          .eq('company', company)
+          .maybeSingle();
+        if (!error && data) {
+          setUserShift(data);
+        }
+      } catch (err) {
+        console.error('Error fetching user shift in ServiceOrderForm:', err);
       }
     };
-    const handler = setTimeout(() => {
-      fetchSearchResults();
-    }, 300);
-    return () => clearTimeout(handler);
-  }, [searchQuery]);
+    fetchUserShift();
+  }, [profile?.shift_code, company]);
+
+  const [isConfirmDialogOpen, setIsConfirmDialogOpen] = useState(false);
+  const [validationInfo, setValidationInfo] = useState<{ shiftRangeStr: string; offTime: string } | null>(null);
+
+  const [af, setAf] = useState('');
+  const [os, setOs] = useState('');
+  const [horaInicio, setHoraInicio] = useState('');
+  const [horaFinal, setHoraFinal] = useState('');
+  const [servicoExecutado, setServicoExecutado] = useState('');
+  const [parts, dispatchParts] = useReducer(partsReducer, []);
+  const [isPercurso, setIsPercurso] = useState(false);
+  const [isAgregado, setIsAgregado] = useState(false);
+  const [numeroAgregado, setNumeroAgregado] = useState('');
+  const [agregadoError, setAgregadoError] = useState(false);
+  const [partsError, setPartsError] = useState(false);
+
+  // Refs para rolar até o campo com erro
+  const afFieldRef = useRef<HTMLDivElement>(null);
+  const agregadoInputRef = useRef<HTMLInputElement>(null);
+  const horaInicioRef = useRef<HTMLInputElement>(null);
+  const horaFinalRef = useRef<HTMLInputElement>(null);
+  const partsRef = useRef<HTMLDivElement>(null);
+  const servicoRef = useRef<HTMLTextAreaElement>(null);
+
+  const [availableAfs, setAvailableAfs] = useState<Af[]>([]);
 
   useEffect(() => {
-    setEditedTags(selectedPart?.tags || '');
-  }, [selectedPart]);
-
-  const formatRelatedPartString = (part: Part): RelatedPart => {
-    const mainText = part.name && part.name.trim() !== '' ? part.name : part.descricao;
-    const subText = part.name && part.name.trim() !== '' && part.descricao !== mainText ? part.descricao : '';
-    return { codigo: part.codigo, name: mainText, desc: subText };
-  };
-
-  const handleSearch = (query: string) => {
-    setSearchQuery(query);
-  };
-
-  const handleSelectPart = (part: Part) => {
-    setSelectedPart(part);
-    setSearchQuery('');
-    setSearchResults([]);
-  };
-
-  const handleSelectAf = (selectedAfNumber: string) => {
-    setAf(selectedAfNumber);
-  };
-
-  const handleUpdateTags = async () => {
-    if (!selectedPart) {
-      showError('Nenhuma peça selecionada para atualizar as tags.');
-      return;
-    }
-    if (selectedPart.tags === editedTags) {
-      showError('As tags não foram alteradas.');
-      return;
-    }
-
-    try {
-      await updatePart({ ...selectedPart, tags: editedTags });
-      showSuccess('Tags da peça atualizadas com sucesso!');
-      setSelectedPart(prev => prev ? { ...prev, tags: editedTags } : null);
-    } catch (error) {
-      showError('Erro ao atualizar as tags da peça.');
-    }
-  };
-
-  const handleOsChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const value = e.target.value;
-    const parsedValue = value === '' ? undefined : parseInt(value);
-
-    if (parsedValue !== undefined && (parsedValue < 0 || parsedValue > 99999)) {
-      setIsOsInvalid(true);
+    const loadAfs = async () => {
+      const data = await getAfsFromService(company);
+      setAvailableAfs(data);
+    };
+    loadAfs();
+    
+    if (initialData) {
+      setAf(initialData.af);
+      setOs(initialData.os || '');
+      setHoraInicio(initialData.hora_inicio || '');
+      setHoraFinal(initialData.hora_final || '');
+      setServicoExecutado(initialData.servico_executado || '');
+      dispatchParts({ type: 'reset', parts: initialData.parts || [] });
+      setIsPercurso(!!initialData.is_percurso);
+      setIsAgregado(!initialData.is_percurso && !!initialData.agregado);
+      setNumeroAgregado(!initialData.is_percurso ? (initialData.numero_agregado || '') : '');
     } else {
-      setIsOsInvalid(false);
+      setIsPercurso(false);
+      setIsAgregado(false);
+      setNumeroAgregado('');
+      if (initialStartTime) setHoraInicio(initialStartTime);
+      if (initialEndTime) setHoraFinal(initialEndTime);
     }
-    setOs(parsedValue);
+  }, [initialData, company, initialStartTime, initialEndTime]);
+
+  // Painel: foco no primeiro campo ao abrir
+  useEffect(() => {
+    if (!isPanel) return;
+    const t = setTimeout(() => {
+      formRef.current?.querySelector<HTMLInputElement>('#af-input')?.focus({ preventScroll: true });
+    }, 50);
+    return () => clearTimeout(t);
+  }, [isPanel]);
+
+  useEffect(() => {
+    if (isPercurso) {
+      setIsAgregado(false);
+      setNumeroAgregado('');
+      setAgregadoError(false);
+    }
+  }, [isPercurso]);
+
+  // Alterações não salvas: compara com o estado inicial
+  const initialSnapshot = useMemo(() => {
+    const p = !!initialData?.is_percurso;
+    return JSON.stringify([
+      initialData?.af || '',
+      initialData?.os || '',
+      initialData ? initialData.hora_inicio || '' : initialStartTime || '',
+      initialData ? initialData.hora_final || '' : initialEndTime || '',
+      initialData?.servico_executado || '',
+      initialData?.parts || [],
+      p,
+      !p && !!initialData?.agregado,
+      !p ? initialData?.numero_agregado || '' : '',
+    ]);
+  }, [initialData, initialStartTime, initialEndTime]);
+  const currentSnapshot = JSON.stringify([
+    af, os, horaInicio, horaFinal, servicoExecutado, parts, isPercurso, isAgregado, numeroAgregado,
+  ]);
+  const isDirty = currentSnapshot !== initialSnapshot;
+  useEffect(() => {
+    onDirtyChange?.(isDirty);
+  }, [isDirty, onDirtyChange]);
+
+  // Caixa do serviço cresce com o texto (celular)
+  useLayoutEffect(() => {
+    const el = servicoRef.current;
+    if (!el || !isCompact) return;
+    el.style.height = 'auto';
+    el.style.height = `${el.scrollHeight}px`;
+  }, [servicoExecutado, isCompact, isPercurso]);
+
+  const checkTimeOverlap = (
+    horaInicioA: string,
+    horaFinalA: string,
+    horaInicioB: string,
+    horaFinalB: string
+  ): boolean => {
+    if (!horaInicioA || !horaFinalA || !horaInicioB || !horaFinalB) return false;
+
+    let startA = toMinutes(horaInicioA);
+    let endA = toMinutes(horaFinalA);
+    let startB = toMinutes(horaInicioB);
+    let endB = toMinutes(horaFinalB);
+
+    if (endA < startA) endA += 24 * 60;
+    if (endB < startB) endB += 24 * 60;
+
+    const overlaps = (s1: number, e1: number, s2: number, e2: number) => {
+      return Math.max(s1, s2) < Math.min(e1, e2);
+    };
+
+    if (overlaps(startA, endA, startB, endB)) return true;
+    if (overlaps(startA, endA, startB + 24 * 60, endB + 24 * 60)) return true;
+    if (overlaps(startA + 24 * 60, endA + 24 * 60, startB, endB)) return true;
+
+    return false;
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const buildServiceOrderObject = (): ServiceOrderData => {
+    // Se já tinha um crachá no registro existente, preserva.
+    // Caso contrário (registro antigo ou novo), usa o crachá do profile.
+    const crachaToSave = initialData?.cracha || profile?.badge || "";
+
+    return {
+      id: initialData?.id || uuidv4(),
+      cracha: crachaToSave,
+      af: af || "",
+      os: isPercurso ? "" : os,
+      hora_inicio: horaInicio,
+      hora_final: horaFinal,
+      servico_executado: isPercurso ? "Percurso" : servicoExecutado,
+      parts: isPercurso ? [] : parts,
+      is_percurso: isPercurso,
+      agregado: !isPercurso && isAgregado,
+      numero_agregado: (!isPercurso && isAgregado) ? numeroAgregado.trim() : null
+    };
+  };
+
+  const handleConfirmSave = () => {
+    setIsConfirmDialogOpen(false);
+    onSave(buildServiceOrderObject());
+  };
+
+  const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
 
-    if (isOsInvalid) {
-      showError('Por favor, corrija o valor da OS antes de continuar.');
+    // 1. Validar campos obrigatórios e compatibilidade com Agregado
+    if (isPercurso && isAgregado) {
+      showError('OS de percurso não pode possuir agregado.');
       return;
     }
 
-    if (!af && (mode === 'create-new-so' || mode === 'edit-so-details')) {
-      showError('Por favor, insira o AF (Número de Frota).');
+    if (!isPercurso && isAgregado && !numeroAgregado.trim()) {
+      setAgregadoError(true);
+      showError('Informe o Nº Agregado para continuar.');
+      focusField(agregadoInputRef.current);
       return;
     }
 
-    // Lógica para EDITAR DETALHES DA OS
-    if (mode === 'edit-so-details' && initialSoData) {
-      const originalAf = initialSoData.af;
-      const originalOs = initialSoData.os;
-      const originalHoraInicio = initialSoData.hora_inicio;
-      const originalHoraFinal = initialSoData.hora_final;
-      const originalServicoExecutado = initialSoData.servico_executado;
-      const originalCreatedAt = initialSoData.createdAt;
-
-      const itemsToUpdate = listItems.filter(item =>
-        item.af === originalAf &&
-        (item.os === originalOs || (item.os === undefined && originalOs === undefined)) &&
-        (item.hora_inicio === originalHoraInicio || (item.hora_inicio === undefined && originalHoraInicio === undefined)) &&
-        (item.hora_final === originalHoraFinal || (originalHoraFinal === undefined && item.hora_final === undefined)) &&
-        (item.servico_executado === originalServicoExecutado || (item.servico_executado === undefined && item.servico_executado === undefined))
-      );
-
-      if (itemsToUpdate.length > 0) {
-        try {
-          for (const item of itemsToUpdate) {
-            await updateServiceOrderItem({
-              ...item,
-              af,
-              os,
-              hora_inicio: horaInicio || undefined,
-              hora_final: horaFinal || undefined,
-              servico_executado: servicoExecutado,
-            });
-          }
-          showSuccess('Detalhes da Ordem de Serviço atualizados!');
-        } catch (error) {
-          showError('Erro ao atualizar os detalhes da Ordem de Serviço.');
-        }
-      } else {
-        // Se não houver itens, cria um item "em branco" para representar a OS
-        try {
-          await addServiceOrderItem({
-            af,
-            os,
-            hora_inicio: horaInicio || undefined,
-            hora_final: horaFinal || undefined,
-            servico_executado: servicoExecutado,
-            codigo_peca: undefined,
-            descricao: undefined,
-            quantidade: undefined,
-          }, originalCreatedAt);
-          showSuccess('Ordem de Serviço recriada com novos detalhes!');
-        } catch (error) {
-          showError('Erro ao recriar a Ordem de Serviço.');
-        }
-      }
-      onItemAdded();
-      onNewServiceOrder(); // Notifica o pai para resetar o estado de edição
-      onClose?.(); // Fecha o modal/sheet
+    if (!isPercurso && !af) {
+      showError('O número do AF é obrigatório.');
+      focusField(afFieldRef.current);
       return;
     }
 
-    // Lógica para ADICIONAR PEÇA A UMA OS EXISTENTE ou EDITAR PEÇA
-    if (mode === 'add-part-to-existing-so' || mode === 'edit-part') {
-      if (!selectedPart) {
-        showError('Por favor, selecione uma peça.');
+    if (!isPercurso && parts.some(p => !(p.quantidade > 0))) {
+      setPartsError(true);
+      showError('Informe a quantidade de todas as peças.');
+      focusField(partsRef.current);
+      return;
+    }
+    setPartsError(false);
+
+    // 2. Validar formato das horas
+    if (horaInicio && !TIME_REGEX.test(horaInicio)) {
+      showError('O horário de início deve estar no formato de horas válido (HH:MM).');
+      focusField(horaInicioRef.current);
+      return;
+    }
+    if (horaFinal && !TIME_REGEX.test(horaFinal)) {
+      showError('O horário de término deve estar no formato de horas válido (HH:MM).');
+      focusField(horaFinalRef.current);
+      return;
+    }
+
+    // 3. Validar conflitos já existentes no sistema (sobreposição de horário)
+    if (horaInicio && horaFinal && existingOsList) {
+      const hasConflict = existingOsList.some(item => {
+        if (initialData && item.id === initialData.id) return false;
+        return checkTimeOverlap(horaInicio, horaFinal, item.hora_inicio, item.hora_final);
+      });
+      if (hasConflict) {
+        showError('Há uma sobreposição de horários com outra Ordem de Serviço ou Percurso já existente nesta data.');
+        focusField(horaInicioRef.current);
         return;
       }
-      if (quantidade <= 0) {
-        showError('A quantidade da peça deve ser maior que zero.');
+    }
+
+    // 4. Validar horário do turno
+    // Se o usuário não informou horário de início nem término, não há o que validar contra o turno.
+    if (horaInicio || horaFinal) {
+      // Usando a data operacional (selectedDate) para verificar folgas e turnos rotativos
+      const validation = validateTimesAgainstShift(horaInicio, horaFinal, selectedDate, userShift);
+      if (!validation.isValid) {
+        setValidationInfo({
+          shiftRangeStr: validation.shiftRangeStr || 'Folga',
+          offTime: validation.offTime || ''
+        });
+        setIsConfirmDialogOpen(true);
         return;
       }
-
-      try {
-        if (mode === 'edit-part' && initialPartData) {
-          // Atualiza a peça existente
-          await updateServiceOrderItem({
-            ...initialPartData,
-            codigo_peca: selectedPart.codigo,
-            descricao: selectedPart.descricao,
-            quantidade: quantidade,
-            af: af, // AF já vem do initialSoData
-            os: os, // OS já vem do initialSoData
-            hora_inicio: horaInicio || undefined,
-            hora_final: horaFinal || undefined,
-            servico_executado: servicoExecutado,
-          });
-          showSuccess('Peça atualizada com sucesso!');
-        } else if (mode === 'add-part-to-existing-so' && initialSoData) {
-          // Adiciona nova peça à OS existente
-          // Verifica se existe um item "em branco" para esta OS e o remove
-          const blankItem = listItems.find(item =>
-            item.af === initialSoData.af &&
-            (item.os === initialSoData.os || (item.os === undefined && initialSoData.os === undefined)) &&
-            (item.hora_inicio === initialSoData.hora_inicio || (item.hora_inicio === undefined && initialSoData.hora_inicio === undefined)) &&
-            (item.hora_final === initialSoData.hora_final || (initialSoData.hora_final === undefined && item.hora_final === undefined)) &&
-            (item.servico_executado === initialSoData.servico_executado || (initialSoData.servico_executado === undefined && item.servico_executado === undefined)) &&
-            !item.codigo_peca && !item.descricao && (item.quantidade === undefined || item.quantidade === 0)
-          );
-          if (blankItem) {
-            await deleteServiceOrderItem(blankItem.id);
-          }
-
-          await addServiceOrderItem({
-            codigo_peca: selectedPart.codigo,
-            descricao: selectedPart.descricao,
-            quantidade: quantidade,
-            af: initialSoData.af,
-            os: initialSoData.os,
-            hora_inicio: initialSoData.hora_inicio || undefined,
-            hora_final: initialSoData.hora_final || undefined,
-            servico_executado: servicoExecutado,
-          }, initialSoData.createdAt);
-          showSuccess('Peça adicionada à Ordem de Serviço!');
-        }
-        onItemAdded(); // Recarrega a lista no componente pai
-        onClose?.(); // Fecha o modal/sheet
-      } catch (error) {
-        showError('Erro ao salvar peça.');
-      }
-      return;
     }
 
-    // Lógica para CRIAR NOVA OS (mode === 'create-new-so')
-    if (mode === 'create-new-so') {
-      try {
-        // Se houver uma peça selecionada, adiciona-a diretamente
-        if (selectedPart) {
-          if (quantidade <= 0) {
-            showError('A quantidade da peça deve ser maior que zero.');
-            return;
-          }
-          await addServiceOrderItem({
-            codigo_peca: selectedPart.codigo,
-            descricao: selectedPart.descricao,
-            quantidade: quantidade,
-            af,
-            os: os,
-            hora_inicio: horaInicio || undefined,
-            hora_final: horaFinal || undefined,
-            servico_executado: servicoExecutado,
-          });
-          showSuccess('Ordem de Serviço e peça adicionadas!');
-        } else {
-          // Se não houver peça, cria uma OS "em branco"
-          await addServiceOrderItem({
-            af,
-            os: os,
-            hora_inicio: horaInicio || undefined,
-            hora_final: horaFinal || undefined,
-            servico_executado: servicoExecutado,
-            codigo_peca: undefined,
-            descricao: undefined,
-            quantidade: undefined,
-          });
-          showSuccess('Ordem de Serviço criada sem peças. Adicione peças agora!');
-        }
-        onItemAdded();
-        onNewServiceOrder(); // Notifica o pai para resetar o estado de edição
-        onClose?.(); // Fecha o modal/sheet
-        // setIsCreatingNewOrder(false); // Esta linha não é mais necessária aqui
-      } catch (error) {
-        showError('Erro ao criar ordem de serviço.');
-      }
-      return;
-    }
+    // 5. Caso esteja tudo correto, prosseguir com o salvamento direto
+    onSave(buildServiceOrderObject());
   };
 
-  // Lógica para desabilitar a edição de tags
-  const canEditTags = checkPageAccess('/manage-tags');
-  const isUpdateTagsDisabled = !selectedPart || selectedPart.tags === editedTags || !canEditTags;
-  
-  // Desabilita o botão de submit se AF for vazio ou OS inválida
-  const isSubmitDisabled = isLoadingParts || (!af && (mode === 'create-new-so' || mode === 'edit-so-details')) || isOsInvalid;
+  /** Enter num campo (celular) vai para o próximo campo em vez de enviar o formulário. */
+  const handleEnterNext = (e: React.KeyboardEvent<HTMLFormElement>) => {
+    const target = e.target as HTMLElement;
+    if (e.key !== 'Enter' || target.tagName !== 'INPUT' || !e.currentTarget.contains(target)) return;
+    e.preventDefault();
+    const fields = Array.from(
+      e.currentTarget.querySelectorAll<HTMLElement>('input:not([type="hidden"]):not([disabled]), textarea'),
+    ).filter(el => el.offsetParent !== null);
+    const next = fields[fields.indexOf(target) + 1];
+    if (next) next.focus();
+    else target.blur();
+  };
 
-  // Determina quais seções mostrar
-  const showOsDetails = mode === 'create-new-so' || mode === 'edit-so-details'; // Alterado para ocultar em modos de peça
-  const showPartDetails = mode === 'create-new-so' || mode === 'add-part-to-existing-so' || mode === 'edit-part';
-  const isOsDetailsReadOnly = mode === 'add-part-to-existing-so' || mode === 'edit-part';
+  const duration = formatSpan(horaInicio, horaFinal);
+  const partsSubtitle = af ? `AF ${af}${os ? ` · OS ${os}` : ''}` : 'Nova OS';
 
-  return (
-    <Card className="w-full max-w-md mx-auto shadow-none border-none">
-      <CardHeader className="p-0 pb-4">
-        <CardTitle className="text-xl font-bold">
-          {mode === 'create-new-so' && "Criar Nova Ordem de Serviço"}
-          {mode === 'edit-so-details' && (
-            <>
-              Editar OS: <span className="text-primary dark:text-primary">{initialSoData?.af}</span>
-              {initialSoData?.os && <span className="text-primary dark:text-primary"> (OS: {initialSoData.os})</span>}
-            </>
-          )}
-          {mode === 'add-part-to-existing-so' && (
-            <>
-              Adicionar Peça à OS: <span className="text-primary dark:text-primary">{initialSoData?.af}</span>
-              {initialSoData?.os && <span className="text-primary dark:text-primary"> (OS: {initialSoData.os})</span>}
-            </>
-          )}
-          {mode === 'edit-part' && (
-            <>
-              Editar Peça: <span className="text-primary dark:text-primary">{initialPartData?.codigo_peca || initialPartData?.descricao}</span>
-            </>
-          )}
-        </CardTitle>
-      </CardHeader>
-      <CardContent className="p-0">
-        <form onSubmit={handleSubmit} className="space-y-4">
-          {/* Campos da Ordem de Serviço */}
-          {showOsDetails && (
-            <>
-              <div>
-                <Label htmlFor="af">AF (Número de Frota)</Label>
-                <AfSearchInput
-                  value={af}
-                  onChange={setAf}
-                  onSelectAf={handleSelectAf}
-                  readOnly={isOsDetailsReadOnly}
-                  availableAfs={allAvailableAfs}
-                />
-              </div>
-              <div>
-                <Label htmlFor="os" className={cn(isOsInvalid && 'text-destructive')}>OS (Opcional)</Label>
+  const footer = (
+    <div
+      className={cn(
+        "flex gap-3",
+        isCompact
+          ? cn(
+              "sticky bottom-0 z-10 -mx-6 border-t bg-background px-6 pt-3",
+              keyboardOpen ? "pb-3" : "pb-[calc(0.75rem+env(safe-area-inset-bottom))]",
+            )
+          : "pt-4"
+      )}
+      data-testid="os-form-footer"
+    >
+      <Button type="button" variant="outline" className={cn("flex-1", isCompact && "h-12 text-base")} onClick={onCancel}>
+        <XCircle className="h-4 w-4 mr-2" /> Cancelar
+      </Button>
+      <Button type="submit" className={cn("flex-1", isCompact && "h-12 text-base")}>
+        <Save className="h-4 w-4 mr-2" /> Salvar OS
+      </Button>
+    </div>
+  );
+
+  const compactForm = (
+    <form onSubmit={handleSubmit} onKeyDown={handleEnterNext} className="space-y-6" noValidate>
+      <div className="space-y-3">
+        <OsTypeToggle isPercurso={isPercurso} onChange={setIsPercurso} />
+        {!isPercurso && (
+          <div className="rounded-lg border px-3 bg-blue-50/40 dark:bg-blue-950/10 border-blue-100 dark:border-blue-900/30">
+            <div className="flex items-center justify-between min-h-12">
+              <Label htmlFor="is-agregado" className="flex items-center gap-2 text-base font-medium cursor-pointer">
+                <Truck className="h-4 w-4 text-blue-600" /> Agregado
+              </Label>
+              <Switch
+                id="is-agregado"
+                checked={isAgregado}
+                onCheckedChange={(checked) => {
+                  setIsAgregado(checked);
+                  setAgregadoError(false);
+                }}
+                className="data-[state=checked]:bg-blue-600"
+              />
+            </div>
+            {isAgregado && (
+              <div className="pb-3 space-y-1.5 animate-in fade-in duration-200">
+                <Label htmlFor="numero-agregado">
+                  Nº Agregado <span className="text-destructive">*</span>
+                </Label>
                 <Input
-                  id="os"
-                  type="number"
-                  value={os === undefined ? '' : os}
-                  onChange={handleOsChange}
-                  placeholder="Número da Ordem de Serviço"
-                  min="0"
-                  max="99999"
-                  readOnly={isOsDetailsReadOnly}
-                  className={cn(isOsInvalid && 'border-destructive focus-visible:ring-destructive')}
+                  id="numero-agregado"
+                  ref={agregadoInputRef}
+                  value={numeroAgregado}
+                  inputMode="numeric"
+                  enterKeyHint="next"
+                  autoComplete="off"
+                  aria-invalid={agregadoError}
+                  aria-describedby={agregadoError ? 'numero-agregado-error' : undefined}
+                  onChange={(e) => {
+                    setNumeroAgregado(e.target.value);
+                    setAgregadoError(false);
+                  }}
+                  placeholder="Ex: 123456"
+                  className={cn("h-11 text-base", agregadoError && "border-destructive focus-visible:ring-destructive")}
                 />
-                {isOsInvalid && (
-                  <p className="text-sm text-destructive mt-1">
-                    Valor inválido. A OS só pode ser de 0 a 99999.
+                {agregadoError && (
+                  <p id="numero-agregado-error" className="text-sm text-destructive">
+                    Informe o Nº Agregado para continuar.
                   </p>
                 )}
               </div>
-              {/* Horários: Lado a lado no mobile, com label "Hora" acima */}
-              <div className="space-y-2">
-                {isMobile && <Label className="text-base font-semibold">Hora (Opcional)</Label>}
-                <div className="flex flex-col md:flex-row md:space-x-2 space-y-2 md:space-y-0"> {/* Adicionado md:flex-row e md:space-x-2 */}
-                  <div className="flex-1">
-                    <Label htmlFor="hora_inicio" className="min-h-[2.5rem] flex items-center">
-                      {isMobile ? 'Inicial' : 'Hora de Início (Opcional)'}
-                    </Label>
-                    <Input
-                      id="hora_inicio"
-                      type="time"
-                      value={horaInicio}
-                      onChange={(e) => setHoraInicio(e.target.value)}
-                      readOnly={isOsDetailsReadOnly}
-                    />
-                  </div>
-                  <div className="flex-1">
-                    <Label htmlFor="hora_final" className="min-h-[2.5rem] flex items-center">
-                      {isMobile ? 'Final' : 'Hora Final (Opcional)'}
-                    </Label>
-                    <Input
-                      id="hora_final"
-                      type="time"
-                      value={horaFinal}
-                      onChange={(e) => setHoraFinal(e.target.value)}
-                      readOnly={isOsDetailsReadOnly}
-                    />
-                  </div>
-                </div>
-              </div>
-              <div>
-                <Label htmlFor="servico_executado">Serviço Executado (Opcional)</Label>
-                <Textarea
-                  id="servico_executado"
-                  value={servicoExecutado}
-                  onChange={(e) => setServicoExecutado(e.target.value)}
-                  placeholder="Descreva o serviço executado"
-                  rows={3}
-                  readOnly={isOsDetailsReadOnly}
-                />
-              </div>
-            </>
-          )}
-
-          {showPartDetails && (
-            <>
-              {showOsDetails && <Separator className="my-6" />}
-              <h3 className="text-lg font-semibold">Detalhes da Peça</h3>
-              <div>
-                <Label htmlFor="search-part">Buscar Peça</Label>
-                <PartSearchInput
-                  onSearch={handleSearch}
-                  searchResults={searchResults}
-                  onSelectPart={handleSelectPart}
-                  searchQuery={searchQuery}
-                  isLoading={isLoadingParts}
-                />
-              </div>
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4 items-start"> {/* Adicionado items-start aqui */}
-                <div className="space-y-2 md:col-span-1"> {/* Código da Peça: menor */}
-                  <Label htmlFor="codigo_peca">Cód. Peça</Label> {/* Rótulo encurtado */}
-                  <Input
-                    id="codigo_peca"
-                    type="text"
-                    value={selectedPart?.codigo || ''}
-                    placeholder="Código da peça selecionada"
-                    readOnly
-                    className="bg-muted"
-                  />
-                </div>
-                <div className="space-y-2 md:col-span-2"> {/* Nome da Peça: maior */}
-                  <Label htmlFor="name">Nome da Peça</Label> {/* Rótulo encurtado */}
-                  <Input
-                    id="name"
-                    type="text"
-                    value={selectedPart?.name || ''}
-                    placeholder="Nome da peça selecionada"
-                    readOnly
-                    className="bg-muted"
-                  />
-                </div>
-              </div>
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4 items-start"> {/* Adicionado items-start aqui */}
-                <div className="space-y-2 md:col-span-2"> {/* Descrição: maior */}
-                  <Label htmlFor="descricao">Descrição (Opcional)</Label>
-                  <Input
-                    id="descricao"
-                    type="text"
-                    value={selectedPart?.descricao || ''}
-                    placeholder="Descrição da peça selecionada"
-                    readOnly
-                    className="bg-muted"
-                  />
-                </div>
-                <div className="space-y-2 md:col-span-1"> {/* Quantidade: menor */}
-                  <Label htmlFor="quantidade">Quantidade</Label>
-                  <Input
-                    id="quantidade"
-                    type="number"
-                    value={quantidade}
-                    onChange={(e) => setQuantidade(parseInt(e.target.value) || 1)}
-                    min="1"
-                    required={!!selectedPart}
-                  />
-                </div>
-              </div>
-              {selectedPart && (
-                <div>
-                  <Label htmlFor="tags">Tags (separadas por ';')</Label>
-                  <div className="flex items-center space-x-2">
-                    <Input
-                      id="tags"
-                      type="text"
-                      value={editedTags}
-                      onChange={(e) => setEditedTags(e.target.value)}
-                      placeholder="Adicione tags separadas por ';'"
-                      disabled={!canEditTags}
-                    />
-                    <Button
-                      type="button"
-                      onClick={handleUpdateTags}
-                      disabled={isUpdateTagsDisabled}
-                      variant="outline"
-                      size="icon"
-                      aria-label="Atualizar Tags"
-                    >
-                      <Save className="h-4 w-4" />
-                    </Button>
-                  </div>
-                </div>
-              )}
-              {selectedPart && selectedPart.itens_relacionados && selectedPart.itens_relacionados.length > 0 && (
-                <div className="space-y-2 border-t pt-4">
-                  <Label className="flex items-center gap-2">
-                    <Tag className="h-4 w-4" /> Itens Relacionados da Peça
-                  </Label>
-                  <ScrollArea className={cn("w-full rounded-md border p-2", isMobile ? "h-24" : "max-h-96")}>
-                    <div className="flex flex-col gap-2">
-                      {selectedPart.itens_relacionados.map(relatedItem => {
-                          const relatedPart = allAvailableParts.find(p => p.codigo === relatedItem.codigo);
-                          if (relatedPart) {
-                            return <RelatedPartDisplay key={relatedItem.codigo} item={relatedItem} />;
-                          }
-                          return <RelatedPartDisplay key={relatedItem.codigo} item={relatedItem} />;
-                      })}
-                    </div>
-                  </ScrollArea>
-                </div>
-              )}
-            </>
-          )}
-          <div className="flex gap-2 pt-4">
-            {onClose && (
-              <Button type="button" variant="outline" onClick={onClose} className="w-full">
-                <XCircle className="mr-2 h-4 w-4" /> Cancelar
-              </Button>
             )}
-            <Button type="submit" className="w-full" disabled={isSubmitDisabled}>
-              {mode === 'edit-so-details' ? "Salvar Detalhes da Ordem" : 
-               mode === 'add-part-to-existing-so' ? "Adicionar Peça" : 
-               mode === 'edit-part' ? "Salvar Peça" : 
-               "Criar Ordem e Adicionar Peça"}
-            </Button>
           </div>
-        </form>
-      </CardContent>
-    </Card>
+        )}
+      </div>
+
+      <section className="space-y-3">
+        <SectionTitle>Identificação</SectionTitle>
+        <div ref={afFieldRef} className="space-y-1.5">
+          <Label htmlFor="af-input">
+            AF {!isPercurso && <span className="text-destructive">*</span>}
+          </Label>
+          <AfSearchInput
+            value={af}
+            onChange={setAf}
+            onSelectAf={setAf}
+            availableAfs={availableAfs}
+            inputProps={{ className: 'h-11 text-base', enterKeyHint: 'next' }}
+          />
+        </div>
+        {!isPercurso && (
+          <div className="space-y-1.5">
+            <Label htmlFor="os-number">Nº OS</Label>
+            <Input
+              id="os-number"
+              value={os}
+              onChange={e => setOs(e.target.value)}
+              placeholder="Ex: 45001"
+              inputMode="numeric"
+              enterKeyHint="next"
+              autoComplete="off"
+              className="h-11 text-base"
+            />
+          </div>
+        )}
+      </section>
+
+      <section className="space-y-3">
+        <SectionTitle>Horário</SectionTitle>
+        <div className="flex items-end gap-2">
+          <div className="flex-1 min-w-0 space-y-1.5">
+            <Label htmlFor="hora-inicio">Início</Label>
+            <Input
+              id="hora-inicio"
+              ref={horaInicioRef}
+              type="time"
+              value={horaInicio}
+              onChange={e => setHoraInicio(e.target.value)}
+              className="h-11 text-base"
+            />
+          </div>
+          <span className="pb-3 text-muted-foreground" aria-hidden="true">→</span>
+          <div className="flex-1 min-w-0 space-y-1.5">
+            <Label htmlFor="hora-final">Fim</Label>
+            <Input
+              id="hora-final"
+              ref={horaFinalRef}
+              type="time"
+              value={horaFinal}
+              onChange={e => setHoraFinal(e.target.value)}
+              className="h-11 text-base"
+            />
+          </div>
+          <div
+            className="w-14 shrink-0 pb-3 text-right text-sm font-semibold tabular-nums text-muted-foreground"
+            data-testid="os-duration"
+            aria-label={duration ? `Duração ${duration}` : undefined}
+          >
+            {duration || '—'}
+          </div>
+        </div>
+      </section>
+
+      {!isPercurso && (
+        <>
+          <section className="space-y-3">
+            <SectionTitle>
+              <label htmlFor="servico-executado">Serviço</label>
+            </SectionTitle>
+            <Textarea
+              id="servico-executado"
+              ref={servicoRef}
+              value={servicoExecutado}
+              onChange={e => setServicoExecutado(e.target.value)}
+              placeholder="Descreva o trabalho realizado..."
+              rows={2}
+              className="min-h-0 resize-none overflow-hidden text-base"
+            />
+          </section>
+
+          <div ref={partsRef}>
+            <OsPartsSection parts={parts} dispatch={dispatchParts} subtitle={partsSubtitle} hasError={partsError} />
+          </div>
+        </>
+      )}
+
+      {footer}
+    </form>
+  );
+
+  /** Ctrl+Enter salva; Enter sozinho num campo não envia o formulário. */
+  const handlePanelKeyDown = (e: React.KeyboardEvent<HTMLFormElement>) => {
+    if (e.key !== 'Enter') return;
+    if (e.ctrlKey || e.metaKey) {
+      e.preventDefault();
+      formRef.current?.requestSubmit();
+      return;
+    }
+    if ((e.target as HTMLElement).tagName === 'INPUT') e.preventDefault();
+  };
+
+  const panelSubtitle = af ? `AF ${af}${!isPercurso && os ? ` · OS ${os}` : ''}` : 'Preencha os dados abaixo';
+
+  const panelForm = (
+    <form
+      ref={formRef}
+      onSubmit={handleSubmit}
+      onKeyDown={handlePanelKeyDown}
+      className="flex min-h-0 flex-1 flex-col animate-in fade-in duration-150"
+      noValidate
+      data-testid="os-panel-form"
+    >
+      <div className="flex items-start gap-2 border-b px-4 py-3">
+        <div className="min-w-0 flex-1">
+          <h2 className="font-heading text-base font-extrabold text-primary">
+            {initialData ? 'Editar Ordem de Serviço' : 'Nova Ordem de Serviço'}
+          </h2>
+          <p className="truncate text-xs text-muted-foreground" data-testid="os-panel-subtitle">{panelSubtitle}</p>
+        </div>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          className="h-8 w-8 shrink-0 rounded-none"
+          onClick={onCancel}
+          aria-label="Fechar painel"
+        >
+          <X className="h-4 w-4" />
+        </Button>
+      </div>
+
+      <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-4">
+        <OsTypeToggle isPercurso={isPercurso} onChange={setIsPercurso} />
+
+        <div className={cn("grid gap-3", !isPercurso && "grid-cols-2")}>
+          <div ref={afFieldRef} className="min-w-0 space-y-1">
+            <Label htmlFor="af-input" className="section-label">
+              AF {!isPercurso && <span className="text-destructive">*</span>}
+            </Label>
+            <AfSearchInput
+              value={af}
+              onChange={setAf}
+              onSelectAf={setAf}
+              availableAfs={availableAfs}
+              inputProps={{ className: 'h-9 rounded-none', placeholder: 'Digite o número do AF...' }}
+            />
+          </div>
+          {!isPercurso && (
+            <div className="min-w-0 space-y-1">
+              <Label htmlFor="os-number" className="section-label">Nº OS</Label>
+              <Input
+                id="os-number"
+                value={os}
+                onChange={e => setOs(e.target.value)}
+                placeholder="Ex: 45001"
+                autoComplete="off"
+                className="h-9 rounded-none"
+              />
+            </div>
+          )}
+        </div>
+
+        <div className="grid grid-cols-2 gap-3">
+          <div className="min-w-0 space-y-1">
+            <Label htmlFor="hora-inicio" className="section-label">Início</Label>
+            <Input
+              id="hora-inicio"
+              ref={horaInicioRef}
+              type="time"
+              value={horaInicio}
+              onChange={e => setHoraInicio(e.target.value)}
+              className="h-9 rounded-none"
+            />
+          </div>
+          <div className="min-w-0 space-y-1">
+            <div className="flex items-center justify-between gap-2">
+              <Label htmlFor="hora-final" className="section-label">Fim</Label>
+              <button
+                type="button"
+                className="text-[11px] font-bold uppercase tracking-wider text-primary hover:underline"
+                onClick={() => setHoraFinal(nowHHMM())}
+              >
+                Agora
+              </button>
+            </div>
+            <Input
+              id="hora-final"
+              ref={horaFinalRef}
+              type="time"
+              value={horaFinal}
+              onChange={e => setHoraFinal(e.target.value)}
+              className="h-9 rounded-none"
+            />
+          </div>
+        </div>
+        <p className="-mt-2 text-xs text-muted-foreground">
+          Duração: <span className="font-semibold tabular-nums text-foreground" data-testid="os-duration">{duration || '—'}</span>
+        </p>
+
+        {!isPercurso && (
+          <>
+            <div className="border bg-primary/5 px-3 py-2">
+              <div className="flex items-center gap-2">
+                <Checkbox
+                  id="is-agregado"
+                  checked={isAgregado}
+                  onCheckedChange={(checked) => {
+                    setIsAgregado(!!checked);
+                    setAgregadoError(false);
+                  }}
+                  className="h-4 w-4 rounded-none"
+                />
+                <label htmlFor="is-agregado" className="flex cursor-pointer items-center gap-1.5 text-sm font-semibold select-none">
+                  <Truck className="h-4 w-4 text-primary" /> Agregado
+                </label>
+              </div>
+              {isAgregado && (
+                <div className="mt-2 space-y-1 animate-in fade-in duration-150">
+                  <Label htmlFor="numero-agregado" className="section-label">
+                    Nº Agregado <span className="text-destructive">*</span>
+                  </Label>
+                  <Input
+                    id="numero-agregado"
+                    ref={agregadoInputRef}
+                    value={numeroAgregado}
+                    autoComplete="off"
+                    aria-invalid={agregadoError}
+                    aria-describedby={agregadoError ? 'numero-agregado-error' : undefined}
+                    onChange={(e) => {
+                      setNumeroAgregado(e.target.value);
+                      setAgregadoError(false);
+                    }}
+                    placeholder="Ex: 123456"
+                    className={cn("h-9 rounded-none", agregadoError && "border-destructive focus-visible:ring-destructive")}
+                  />
+                  {agregadoError && (
+                    <p id="numero-agregado-error" className="text-xs text-destructive">
+                      Informe o Nº Agregado para continuar.
+                    </p>
+                  )}
+                </div>
+              )}
+            </div>
+
+            <div className="space-y-1">
+              <Label htmlFor="servico-executado" className="section-label">Serviço executado</Label>
+              <Textarea
+                id="servico-executado"
+                ref={servicoRef}
+                value={servicoExecutado}
+                onChange={e => setServicoExecutado(e.target.value)}
+                placeholder="Descreva o trabalho realizado..."
+                rows={3}
+                className="resize-none rounded-none text-sm"
+              />
+            </div>
+
+            <div ref={partsRef}>
+              <OsPanelParts parts={parts} dispatch={dispatchParts} hasError={partsError} />
+            </div>
+          </>
+        )}
+      </div>
+
+      <div className="flex gap-2 border-t bg-card px-4 py-3" data-testid="os-form-footer">
+        <Button type="button" variant="outline" className="h-10 flex-1 rounded-none" onClick={onCancel}>
+          Cancelar
+        </Button>
+        <Button type="submit" className="h-10 flex-[2] rounded-none">
+          <Check className="mr-1.5 h-4 w-4" /> Salvar
+          <span className="kbd ml-2 border-primary-foreground/30 bg-primary-foreground/20 text-primary-foreground">Ctrl+Enter</span>
+        </Button>
+      </div>
+    </form>
+  );
+
+  return (
+    <>
+    {isPanel ? panelForm : compactForm}
+
+    <AlertDialog open={isConfirmDialogOpen} onOpenChange={setIsConfirmDialogOpen}>
+      <AlertDialogContent className="max-w-md">
+        <AlertDialogHeader>
+          <AlertDialogTitle className="text-destructive flex items-center gap-2">
+            Horário fora do turno
+          </AlertDialogTitle>
+          <AlertDialogDescription className="space-y-4 pt-2 text-foreground">
+            <p>O horário informado está fora do horário previsto para o seu turno.</p>
+            
+            <div className="bg-muted p-3 rounded-md space-y-2 border text-left">
+              <div>
+                <span className="font-semibold block text-xs uppercase text-muted-foreground">Turno do funcionário:</span>
+                <span className="text-sm font-medium">{validationInfo?.shiftRangeStr || 'Folga'}</span>
+              </div>
+              <div>
+                <span className="font-semibold block text-xs uppercase text-muted-foreground">Horário informado:</span>
+                <span className="text-sm font-medium text-destructive">{validationInfo?.offTime || '--:--'}</span>
+              </div>
+            </div>
+            
+            <p className="font-semibold text-sm">Deseja salvar mesmo assim?</p>
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter className="flex gap-2 sm:gap-0 sm:flex-row justify-end">
+          <AlertDialogCancel asChild>
+            <Button variant="outline" className="mt-0" onClick={() => setIsConfirmDialogOpen(false)}>
+              Cancelar
+            </Button>
+          </AlertDialogCancel>
+          <AlertDialogAction asChild>
+            <Button variant="destructive" onClick={handleConfirmSave}>
+              Salvar mesmo assim
+            </Button>
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  </>
   );
 };
 

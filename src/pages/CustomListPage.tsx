@@ -1,35 +1,65 @@
 "use client";
 
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import { useAppRefresh } from '@/hooks/useAppRefresh';
+import ResponsiveSheetContent from '@/components/responsive/ResponsiveSheetContent';
 import { useParams, Link, useLocation } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
-import { ArrowLeft, List as ListIcon, Copy, Download, FileText, Tag, Info, Loader2, FileDown, Check, PlusCircle, XCircle } from 'lucide-react';
+import { List as ListIcon, Tag, Loader2, Check, PlusCircle, XCircle, ChevronLeft, Plus } from 'lucide-react';
 import { MadeWithDyad } from "@/components/made-with-dyad";
 import { showSuccess, showError, showLoading, dismissToast } from '@/utils/toast';
-import { getCustomListItems, getCustomListById } from '@/services/customListService';
+import { getCustomListItems, getCustomListById, updateCustomListCover } from '@/services/customListService';
+import type { ListCover as ListCoverData } from '@/types/listCover';
+import ListCover from '@/components/list-cover/ListCover';
+import AddCoverButton from '@/components/list-cover/AddCoverButton';
+import CoverIconOverlap from '@/components/list-cover/CoverIconOverlap';
+import { useSession } from '@/components/SessionContextProvider';
 import { CustomList, CustomListItem, Part, RelatedPart, MangueiraItemData } from '@/types/supabase';
 import { exportDataAsCsv, exportDataAsJson, addSimplePartItem, getAfsFromService, Af, getParts } from '@/services/partListService';
+import { getListsData, addItemToList, createList, LocalList } from '@/services/localListStorage';
+import ListIconView from '@/components/list-icon/ListIcon';
+import type { ListIcon as CustomListIcon } from '@/types/listIcon';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { lazyGenerateCustomListPdf } from '@/utils/pdfExportUtils';
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from '@/lib/utils';
-import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetFooter, SheetDescription } from '@/components/ui/sheet';
+import { useIsCompact } from '@/hooks/use-compact';
+import CustomListMobileHeader from '@/components/custom-list/CustomListMobileHeader';
+import CustomListShareSheet from '@/components/custom-list/CustomListShareSheet';
+import CustomListActionBar from '@/components/custom-list/CustomListActionBar';
+import CustomListSelectionBar from '@/components/custom-list/CustomListSelectionBar';
+import { Sheet, SheetHeader, SheetTitle, SheetFooter, SheetDescription } from '@/components/ui/sheet';
 import { Checkbox } from '@/components/ui/checkbox';
 import AfSearchInput from '@/components/AfSearchInput';
 import { Label } from '@/components/ui/label';
 import { useIsMobile } from '@/hooks/use-mobile';
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { ResponsivePopover, ResponsivePopoverContent, ResponsivePopoverTrigger } from '@/components/responsive/ResponsivePopover';
 import { Separator } from '@/components/ui/separator';
 import RelatedPartDisplay from '@/components/RelatedPartDisplay';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Input } from '@/components/ui/input';
+import { Skeleton } from '@/components/ui/skeleton';
+import { useCompany } from '@/context/CompanyContext';
+
+const CREATE_NEW_LIST = '__create_new_list__';
+
+/** Área de toque de 40px em volta da checkbox. */
+const CheckboxHit: React.FC<{ children: React.ReactNode }> = ({ children }) => (
+  <label className="flex h-10 w-10 items-center justify-center cursor-pointer">{children}</label>
+);
 
 const CustomListPage: React.FC = () => {
   const { listId } = useParams<{ listId: string }>();
+  const { company, branding } = useCompany();
   const location = useLocation();
   const [items, setItems] = useState<CustomListItem[]>([]);
   const [listTitle, setListTitle] = useState('Carregando Lista...');
+  const [listIconData, setListIconData] = useState<CustomListIcon | null>(null);
+  const [listCover, setListCover] = useState<ListCoverData | null>(null);
+  const [bigIconVisible, setBigIconVisible] = useState(true);
+  const { profile } = useSession();
+  const canEditCover = profile?.role === 'admin' || profile?.role === 'moderator';
   const [isLoading, setIsLoading] = useState(true);
 
   const [selectedItemIds, setSelectedItemIds] = useState<Set<string>>(new Set());
@@ -38,25 +68,66 @@ const CustomListPage: React.FC = () => {
   const [allAvailableAfs, setAllAvailableAfs] = useState<Af[]>([]);
   const [isLoadingAfs, setIsLoadingAfs] = useState(true);
   const [allAvailableParts, setAllAvailableParts] = useState<Part[]>([]);
+  const [lists, setLists] = useState<LocalList[]>([]);
+  const [selectedListId, setSelectedListId] = useState<string>('');
+  const [isCreatingList, setIsCreatingList] = useState(false);
+  const [newListName, setNewListName] = useState('');
+  const [isSubmittingList, setIsSubmittingList] = useState(false);
+
+  // Estados temporários para a edição de quantidades durante a exportação
+  const [exportQuantities, setExportQuantities] = useState<Record<string, number | "">>({});
+  const [exportQuantityErrors, setExportQuantityErrors] = useState<Record<string, boolean>>({});
 
   const [openRelatedItemsPopoverId, setOpenRelatedItemsPopoverId] = useState<string | null>(null);
 
   const isMobile = useIsMobile();
+  const isCompact = useIsCompact();
+  const [isShareOpen, setIsShareOpen] = useState(false);
+
+  useEffect(() => {
+    if (isExportSheetOpen) {
+      setIsCreatingList(false);
+      getListsData(company).then(data => {
+        setLists(data.lists);
+        setSelectedListId(data.activeListId);
+      });
+    }
+  }, [isExportSheetOpen, company]);
+
+  const handleCreateExportList = async () => {
+    if (!newListName.trim()) return;
+    setIsSubmittingList(true);
+    try {
+      const created = await createList(company, newListName);
+      const data = await getListsData(company);
+      setLists(data.lists);
+      setSelectedListId(created.id);
+      setIsCreatingList(false);
+      setNewListName('');
+      showSuccess(`Lista "${created.name}" criada!`);
+    } catch {
+      showError('Erro ao criar nova lista.');
+    } finally {
+      setIsSubmittingList(false);
+    }
+  };
 
   const loadList = useCallback(async () => {
     if (!listId) return;
     setIsLoading(true);
     try {
-      const listData = await getCustomListById(listId);
+      const listData = await getCustomListById(listId, company);
       if (listData) {
         setListTitle(listData.title);
+        setListIconData(listData.icon ?? null);
+        setListCover(listData.cover ?? null);
       } else {
         setListTitle('Lista Não Encontrada');
         showError('Lista não encontrada ou você não tem permissão para acessá-la.');
         setIsLoading(false);
         return;
       }
-      const fetchedItems = await getCustomListItems(listId);
+      const fetchedItems = await getCustomListItems(listId, company);
       setItems(fetchedItems);
     } catch (error) {
       console.error('Erro ao carregar a lista personalizada:', error);
@@ -65,12 +136,25 @@ const CustomListPage: React.FC = () => {
     } finally {
       setIsLoading(false);
     }
-  }, [listId]);
+  }, [listId, company]);
+
+  const handleCoverChange = async (cover: ListCoverData | null) => {
+    if (!listId) return;
+    const previous = listCover;
+    setListCover(cover);
+    try {
+      await updateCustomListCover(listId, cover);
+    } catch (error) {
+      setListCover(previous);
+      showError((error as Error).message || 'Erro ao salvar a capa.');
+    }
+  };
+  const coverOnChange = canEditCover ? handleCoverChange : undefined;
 
   const loadAfsAndParts = useCallback(async () => {
     setIsLoadingAfs(true);
     try {
-      const [afs, parts] = await Promise.all([getAfsFromService(), getParts()]);
+      const [afs, parts] = await Promise.all([getAfsFromService(company), getParts(company)]);
       setAllAvailableAfs(afs);
       setAllAvailableParts(parts);
     } catch (error) {
@@ -78,16 +162,18 @@ const CustomListPage: React.FC = () => {
     } finally {
       setIsLoadingAfs(false);
     }
-  }, []);
+  }, [company]);
 
   useEffect(() => {
     loadList();
     loadAfsAndParts();
   }, [loadList, loadAfsAndParts]);
 
+  useAppRefresh(() => Promise.all([loadList(), loadAfsAndParts()]));
+
   useEffect(() => {
-    document.title = `${listTitle} - AutoBoard`;
-  }, [listTitle]);
+    document.title = `${listTitle} - AutoBoard (${branding.name})`;
+  }, [listTitle, branding.name]);
 
   useEffect(() => {
     if (!isLoading && location.hash) {
@@ -136,7 +222,7 @@ const CustomListPage: React.FC = () => {
 
   const formatListText = (itemsToFormat: CustomListItem[]) => {
     if (itemsToFormat.length === 0) return '';
-    let formattedText = `${listTitle}\n\n`;
+    let formattedText = `${listTitle} (${branding.name})\n\n`;
     itemsToFormat.forEach(item => {
       if (item.type === 'separator') {
         formattedText += '--------------------\n';
@@ -191,8 +277,36 @@ const CustomListPage: React.FC = () => {
       showError('Nenhum item para exportar.');
       return;
     }
-    await lazyGenerateCustomListPdf(itemsToProcess, listTitle);
-    showSuccess('PDF gerado com sucesso!');
+    try {
+      await lazyGenerateCustomListPdf(itemsToProcess, {
+        title: listTitle,
+        listIcon: listIconData,
+        cover: listCover,
+        companyName: branding.name,
+        logoUrl: branding.logo,
+      });
+      showSuccess('PDF gerado com sucesso!');
+    } catch (error) {
+      console.error('Erro ao gerar PDF:', error);
+      showError('Erro ao gerar o PDF.');
+    }
+  };
+
+  const canNativeShare = typeof navigator !== 'undefined' && typeof navigator.share === 'function';
+
+  const handleNativeShare = async () => {
+    if (itemsToProcess.length === 0) {
+      showError('Nenhum item para compartilhar.');
+      return;
+    }
+    try {
+      await navigator.share({ title: listTitle, text: formatListText(itemsToProcess) });
+    } catch (err) {
+      if ((err as DOMException)?.name !== 'AbortError') {
+        console.error('Erro ao compartilhar a lista:', err);
+        showError('Não foi possível compartilhar a lista.');
+      }
+    }
   };
 
   const selectableItems = useMemo(() => items.filter(i => i.type === 'item' || i.type === 'mangueira'), [items]);
@@ -242,11 +356,33 @@ const CustomListPage: React.FC = () => {
     });
   };
 
+  const getTargetExportItems = useCallback(() => {
+    if (selectedItemIds.size > 0) {
+      return items.filter(item => selectedItemIds.has(item.id) && (item.type === 'item' || item.type === 'mangueira'));
+    }
+    return items.filter(item => item.type === 'item' || item.type === 'mangueira');
+  }, [items, selectedItemIds]);
+
   const handleExportSelectedToMyList = () => {
-    if (selectedItemIds.size === 0) {
-      showError('Nenhum item selecionado para exportar.');
+    const targetItems = getTargetExportItems();
+    if (targetItems.length === 0) {
+      showError('Nenhum item disponível para exportar.');
       return;
     }
+
+    const initialQuantities: Record<string, number | ""> = {};
+    targetItems.forEach(item => {
+      if (item.type === 'mangueira' && item.mangueira_data) {
+        initialQuantities[`${item.id}_mangueira`] = 1;
+        initialQuantities[`${item.id}_conexao1`] = 1;
+        initialQuantities[`${item.id}_conexao2`] = 1;
+      } else {
+        initialQuantities[item.id] = item.quantity || 1;
+      }
+    });
+
+    setExportQuantities(initialQuantities);
+    setExportQuantityErrors({});
     setAfForExport('');
     setIsExportSheetOpen(true);
   };
@@ -256,54 +392,105 @@ const CustomListPage: React.FC = () => {
       showError('Por favor, selecione um AF para os itens exportados.');
       return;
     }
-    const itemsToExport = items.filter(item => selectedItemIds.has(item.id));
-    if (itemsToExport.length === 0) {
+    if (!selectedListId) {
+      showError('Por favor, selecione uma lista de destino.');
+      return;
+    }
+    const targetItems = getTargetExportItems();
+    if (targetItems.length === 0) {
       showError('Nenhum item selecionado para exportar.');
       return;
     }
-    const loadingToastId = showLoading(`Exportando ${itemsToExport.length} itens...`);
+
+    // Validação de quantidades
+    const errors: Record<string, boolean> = {};
+    let hasValidationError = false;
+    let firstErrorItemName = '';
+
+    for (const item of targetItems) {
+      if (item.type === 'mangueira' && item.mangueira_data) {
+        const keys = [
+          { key: `${item.id}_mangueira`, name: `Mangueira (${item.mangueira_data.mangueira.name || item.mangueira_data.mangueira.codigo})` },
+          { key: `${item.id}_conexao1`, name: `Conexão 1 (${item.mangueira_data.conexao1.name || item.mangueira_data.conexao1.codigo})` },
+          { key: `${item.id}_conexao2`, name: `Conexão 2 (${item.mangueira_data.conexao2.name || item.mangueira_data.conexao2.codigo})` }
+        ];
+
+        for (const k of keys) {
+          const val = exportQuantities[k.key];
+          const num = val === '' ? 0 : Number(val);
+          if (val === '' || isNaN(num) || num <= 0) {
+            errors[k.key] = true;
+            if (!hasValidationError) {
+              hasValidationError = true;
+              firstErrorItemName = k.name;
+            }
+          }
+        }
+      } else {
+        const val = exportQuantities[item.id];
+        const num = val === '' ? 0 : Number(val);
+        if (val === '' || isNaN(num) || num <= 0) {
+          errors[item.id] = true;
+          if (!hasValidationError) {
+            hasValidationError = true;
+            firstErrorItemName = item.item_name || item.part_code || 'Peça';
+          }
+        }
+      }
+    }
+
+    if (hasValidationError) {
+      setExportQuantityErrors(errors);
+      showError(`Informe uma quantidade válida (maior que 0) para "${firstErrorItemName}".`);
+      return;
+    }
+
+    const loadingToastId = showLoading(`Exportando ${targetItems.length} itens...`);
     try {
-      for (const item of itemsToExport) {
+      for (const item of targetItems) {
         if (item.type === 'mangueira' && item.mangueira_data) {
           const data = item.mangueira_data;
-          
-          // Exporta a Mangueira como item simples (1 unidade)
-          await addSimplePartItem({
+          const mQty = Number(exportQuantities[`${item.id}_mangueira`]);
+          const c1Qty = Number(exportQuantities[`${item.id}_conexao1`]);
+          const c2Qty = Number(exportQuantities[`${item.id}_conexao2`]);
+
+          await addItemToList(company, selectedListId, {
             codigo_peca: data.mangueira.codigo || '',
             descricao: `Mangueira: ${data.mangueira.name || data.mangueira.codigo} - Corte: ${data.corte_cm} cm`,
-            quantidade: 1,
+            quantidade: mQty,
             af: afForExport.trim(),
           });
 
-          // Exporta Conexão 1
-          await addSimplePartItem({
+          await addItemToList(company, selectedListId, {
             codigo_peca: data.conexao1.codigo || '',
             descricao: `Conexão 1: ${data.conexao1.name || data.conexao1.codigo}`,
-            quantidade: 1,
+            quantidade: c1Qty,
             af: afForExport.trim(),
           });
 
-          // Exporta Conexão 2
-          await addSimplePartItem({
+          await addItemToList(company, selectedListId, {
             codigo_peca: data.conexao2.codigo || '',
             descricao: `Conexão 2: ${data.conexao2.name || data.conexao2.codigo}`,
-            quantidade: 1,
+            quantidade: c2Qty,
             af: afForExport.trim(),
           });
 
         } else if (item.type === 'item') {
-          await addSimplePartItem({
+          const qty = Number(exportQuantities[item.id]);
+          await addItemToList(company, selectedListId, {
             codigo_peca: item.part_code || '',
             descricao: item.description || item.item_name,
-            quantidade: item.quantity,
+            quantidade: qty,
             af: afForExport.trim(),
           });
         }
       }
-      showSuccess(`${itemsToExport.length} item(s) exportado(s) para 'Minha Lista de Peças' com sucesso!`);
+      showSuccess(`${targetItems.length} item(s) exportado(s) com sucesso!`);
       setSelectedItemIds(new Set());
       setIsExportSheetOpen(false);
       setAfForExport('');
+      setExportQuantities({});
+      setExportQuantityErrors({});
     } catch (error) {
       console.error('Erro ao exportar itens:', error);
       showError(`Erro ao exportar itens para 'Minha Lista de Peças'.`);
@@ -341,13 +528,15 @@ const CustomListPage: React.FC = () => {
       const isGroupIndeterminate = selectedInGroupCount > 0 && !isGroupAllSelected;
 
       return (
-        <TableRow key={item.id} id={item.id} className="bg-accent/10 hover:bg-accent/50 border-y-2 border-primary/50">
-          <TableCell className="w-[40px] p-2">
-            <Checkbox
-              checked={isGroupAllSelected ? true : isGroupIndeterminate ? 'indeterminate' : false}
-              onCheckedChange={(checked) => handleSubtitleSelect(item, checked === true)}
-              aria-label={`Selecionar todos os itens em ${item.item_name}`}
-            />
+        <TableRow key={item.id} id={item.id} className="bg-accent/10 hover:bg-accent/50 border-y-2 border-primary/50 scroll-mt-40 lg:scroll-mt-24">
+          <TableCell className="w-[44px] p-0.5">
+            <CheckboxHit>
+              <Checkbox
+                checked={isGroupAllSelected ? true : isGroupIndeterminate ? 'indeterminate' : false}
+                onCheckedChange={(checked) => handleSubtitleSelect(item, checked === true)}
+                aria-label={`Selecionar todos os itens em ${item.item_name}`}
+              />
+            </CheckboxHit>
           </TableCell>
           <TableCell colSpan={isMobile ? 3 : 5} className="text-left font-bold text-lg text-primary p-2">
             {item.item_name}
@@ -379,12 +568,14 @@ const CustomListPage: React.FC = () => {
             </TableRow>
           )}
           <TableRow key={item.id} id={item.id}>
-            <TableCell className="w-[40px] p-2">
-              <Checkbox
-                checked={selectedItemIds.has(item.id)}
-                onCheckedChange={(checked) => handleSelectItem(item.id, checked === true)}
-                aria-label={`Selecionar item ${item.item_name}`}
-              />
+            <TableCell className="w-[44px] p-0.5">
+              <CheckboxHit>
+                <Checkbox
+                  checked={selectedItemIds.has(item.id)}
+                  onCheckedChange={(checked) => handleSelectItem(item.id, checked === true)}
+                  aria-label={`Selecionar item ${item.item_name}`}
+                />
+              </CheckboxHit>
             </TableCell>
             <TableCell className="w-[4rem] p-2 text-center font-medium">1</TableCell>
             <TableCell className="w-auto whitespace-normal break-words p-2 text-left">
@@ -443,12 +634,14 @@ const CustomListPage: React.FC = () => {
 
     return (
       <TableRow key={item.id} id={item.id}>
-        <TableCell className="w-[40px] p-2">
-          <Checkbox
-            checked={selectedItemIds.has(item.id)}
-            onCheckedChange={(checked) => handleSelectItem(item.id, checked === true)}
-            aria-label={`Selecionar item ${item.item_name}`}
-          />
+        <TableCell className="w-[44px] p-0.5">
+          <CheckboxHit>
+            <Checkbox
+              checked={selectedItemIds.has(item.id)}
+              onCheckedChange={(checked) => handleSelectItem(item.id, checked === true)}
+              aria-label={`Selecionar item ${item.item_name}`}
+            />
+          </CheckboxHit>
         </TableCell>
         <TableCell className="font-medium p-2 text-center">{item.quantity}</TableCell>
         <TableCell className="w-auto whitespace-normal break-words p-2 text-left" colSpan={isMobile ? 4 : 3}>
@@ -463,13 +656,12 @@ const CustomListPage: React.FC = () => {
                 <span className="text-xs text-muted-foreground italic max-w-full whitespace-normal break-words">{item.description}</span>
               )}
               {item.itens_relacionados && item.itens_relacionados.length > 0 && (
-                <Popover 
+                <ResponsivePopover
                   key={`popover-${item.id}`}
                   open={openRelatedItemsPopoverId === item.id} 
                   onOpenChange={(open) => setOpenRelatedItemsPopoverId(open ? item.id : null)}
-                  modal={false}
                 >
-                  <PopoverTrigger asChild>
+                  <ResponsivePopoverTrigger>
                     <Button 
                       variant="ghost" 
                       size="sm" 
@@ -477,10 +669,10 @@ const CustomListPage: React.FC = () => {
                     >
                       <Tag className="h-3 w-3" /> {item.itens_relacionados.length} item(s) relacionado(s)
                     </Button>
-                  </PopoverTrigger>
-                  <PopoverContent className="w-auto max-w-xs p-2">
-                    <p className="font-bold mb-1 text-sm">Itens Relacionados:</p>
-                    <ScrollArea className={isMobile ? "h-24" : "max-h-96"}>
+                  </ResponsivePopoverTrigger>
+                  <ResponsivePopoverContent title="Itens Relacionados" popoverClassName="w-auto max-w-xs p-2">
+                    <p className="font-bold mb-1 text-sm hidden lg:block">Itens Relacionados:</p>
+                    <ScrollArea className={isMobile ? "max-h-[60vh]" : "max-h-96"}>
                       <ul className="list-disc list-inside text-xs text-muted-foreground space-y-1">
                         {item.itens_relacionados.map(rel => (
                           <li key={rel.codigo} className="list-none ml-0">
@@ -489,8 +681,8 @@ const CustomListPage: React.FC = () => {
                         ))}
                       </ul>
                     </ScrollArea>
-                  </PopoverContent>
-                </Popover>
+                  </ResponsivePopoverContent>
+                </ResponsivePopover>
               )}
             </div>
         </TableCell>
@@ -500,121 +692,141 @@ const CustomListPage: React.FC = () => {
 
   const SimpleItemHeader = () => (
     <TableRow className="bg-muted/50 border-y border-primary/50">
-      <TableHead className="w-[40px] p-2">
-        <Checkbox
-          checked={isAllSelected ? true : isIndeterminate ? 'indeterminate' : false}
-          onCheckedChange={handleToggleSelectAll}
-          aria-label="Selecionar todos os itens"
-        />
+      <TableHead className="w-[44px] p-0.5">
+        <CheckboxHit>
+          <Checkbox
+            checked={isAllSelected ? true : isIndeterminate ? 'indeterminate' : false}
+            onCheckedChange={handleToggleSelectAll}
+            aria-label="Selecionar todos os itens"
+          />
+        </CheckboxHit>
       </TableHead>
       <TableHead className="w-[4rem] p-2 text-center font-bold text-sm">Qtd</TableHead>
       <TableHead className="w-auto p-2 text-left font-bold text-sm" colSpan={isMobile ? 4 : 3}>Item / Código / Descrição</TableHead>
     </TableRow>
   );
 
-  const MangueiraHeader = () => (
-    <TableRow className="bg-muted/50 border-y border-primary/50">
-      <TableHead className="w-[40px] p-2">
-        <Checkbox
-          checked={isAllSelected ? true : isIndeterminate ? 'indeterminate' : false}
-          onCheckedChange={handleToggleSelectAll}
-          aria-label="Selecionar todos os itens"
-        />
-      </TableHead>
-      <TableHead className="w-[4rem] p-2 text-center font-bold text-sm">Qtd</TableHead>
-      <TableHead className="w-auto whitespace-normal break-words p-2 text-left font-bold text-sm">Mangueira</TableHead>
-      <TableHead className="w-[6rem] p-2 text-center font-bold text-sm">Corte (cm)</TableHead>
-      {isMobile ? (
-        <TableHead className="w-auto whitespace-normal break-words p-2 text-left font-bold text-sm" colSpan={2}>Conexões</TableHead>
-      ) : (
-        <>
-          <TableHead className="w-auto whitespace-normal break-words p-2 text-left font-bold text-sm">Conexão 1</TableHead>
-          <TableHead className="w-auto whitespace-normal break-words p-2 text-left font-bold text-sm">Conexão 2</TableHead>
-        </>
-      )}
-    </TableRow>
-  );
+  const selectedCount = selectedItemIds.size;
+  const exportDisabled = isLoadingAfs || items.length === 0;
+  const clearSelection = () => setSelectedItemIds(new Set());
 
   return (
-    <div className="min-h-screen flex flex-col items-center p-4 bg-background text-foreground">
-      <div className="w-full max-w-4xl flex flex-wrap justify-between items-center gap-2 mb-4 mt-8">
-        <Link to="/custom-menu-view">
-          <Button variant="outline" className="flex items-center gap-2">
-            <ArrowLeft className="h-4 w-4" /> Voltar ao Catálogo
+    <div
+      className={cn(
+        'min-h-screen p-4 bg-background text-foreground bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-primary/5 via-background to-background',
+        isCompact ? 'pb-28' : 'flex flex-col items-center',
+      )}
+    >
+      {isCompact ? (
+        <>
+          {listCover && (
+            <div className="-mx-4 -mt-4">
+              <ListCover cover={listCover} onChange={coverOnChange} uploadMode="remote" variant="mobile" />
+            </div>
+          )}
+          {listCover && <CoverIconOverlap name={listTitle} icon={listIconData} onVisibleChange={setBigIconVisible} />}
+          <CustomListMobileHeader
+            hasCover={!!listCover}
+            hideIcon={!!listCover && bigIconVisible}
+            coverAction={
+              canEditCover && !listCover ? (
+                <AddCoverButton onChange={handleCoverChange} uploadMode="remote" className="h-6" />
+              ) : undefined
+            }
+            company={company}
+            title={listTitle}
+            icon={listIconData}
+            itemCount={selectableItems.length}
+            selectedCount={selectedCount}
+            onShare={() => setIsShareOpen(true)}
+            onClearSelection={clearSelection}
+          />
+          <Button
+            className="w-full h-11 mb-3 text-base"
+            onClick={handleExportSelectedToMyList}
+            disabled={exportDisabled}
+            data-testid="custom-list-export-button"
+          >
+            <PlusCircle className="h-5 w-5 mr-2" />
+            {selectedCount > 0
+              ? `Exportar ${selectedCount} ${selectedCount === 1 ? 'selecionado' : 'selecionados'}`
+              : 'Exportar para Minha Lista'}
           </Button>
-        </Link>
-        <Link to="/parts-list">
-          <Button variant="outline" className="flex items-center gap-2">
-            <ListIcon className="h-4 w-4" /> Minha Lista de Peças
-          </Button>
-        </Link>
-      </div>
-      
-      <h1 className="text-4xl font-extrabold mb-8 text-center text-primary dark:text-primary flex items-center gap-3">
-        <ListIcon className="h-8 w-8 text-primary" />
-        {listTitle}
-      </h1>
-
-      <Card className="w-full max-w-4xl mx-auto mb-8">
-        <CardHeader className="pb-2">
-          <CardTitle className="text-xl font-bold text-center pt-2">
-            Itens da Lista
-          </CardTitle>
-          <div className="flex flex-row flex-wrap items-center justify-end gap-2 pt-2">
-            {selectedItemIds.size > 0 && (
-              <Button 
-                onClick={handleExportSelectedToMyList} 
-                className="flex-1 sm:w-auto"
-                disabled={isLoadingAfs}
-              >
-                <PlusCircle className="h-4 w-4" /> Exportar Selecionados ({selectedItemIds.size})
-              </Button>
-            )}
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Button 
-                  onClick={handleCopyList} 
-                  disabled={items.length === 0} 
-                  variant="secondary" 
-                  size="icon"
-                  className="sm:w-auto sm:px-4"
-                >
-                  <Copy className="h-4 w-4" /> 
-                  <span className="hidden sm:inline ml-2">Copiar Lista</span>
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent>Copiar Lista</TooltipContent>
-            </Tooltip>
-            
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Button 
-                  onClick={handleExportCsv} 
-                  disabled={items.length === 0} 
-                  variant="outline" 
-                  size="icon"
-                  className="sm:w-auto sm:px-4"
-                >
-                  <Download className="h-4 w-4" /> 
-                  <span className="hidden sm:inline ml-2">Exportar CSV</span>
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent>Exportar CSV</TooltipContent>
-            </Tooltip>
-            
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Button onClick={handleExportPdf} disabled={items.length === 0} variant="default" className="flex items-center gap-2">
-                  <FileDown className="h-4 w-4" /> Exportar PDF
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent>Exportar PDF</TooltipContent>
-            </Tooltip>
+        </>
+      ) : (
+        <>
+          <div className="w-full max-w-4xl flex flex-wrap justify-between items-center gap-2 mb-4 mt-8">
+            <Button variant="outline" asChild>
+              <Link to={`/${company}/custom-menu-view`} className="flex items-center gap-2">
+                <ChevronLeft className="h-4 w-4" /> Voltar ao Catálogo
+              </Link>
+            </Button>
+            <Button variant="outline" asChild>
+              <Link to={`/${company}/parts-list`} className="flex items-center gap-2">
+                <ListIcon className="h-4 w-4" /> Minha Lista de Peças
+              </Link>
+            </Button>
           </div>
-        </CardHeader>
-        <CardContent>
+
+          <div className="w-full max-w-4xl mb-6">
+            {listCover && (
+              <ListCover cover={listCover} onChange={coverOnChange} uploadMode="remote" className="border border-border/60" />
+            )}
+            <div className={cn('group relative flex items-center gap-3', listCover && 'px-4 pt-12')}>
+              <div className={cn(listCover && 'absolute -top-8 left-4')} data-testid={listCover ? 'list-cover-icon' : undefined}>
+                <ListIconView
+                  name={listTitle}
+                  icon={listIconData}
+                  size={listCover ? 'lg' : 'md'}
+                  elevated={!!listCover}
+                  className={listCover ? undefined : 'rounded-lg'}
+                />
+              </div>
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-x-2">
+                  <h1 className="text-2xl sm:text-3xl font-extrabold text-primary leading-tight" data-testid="custom-list-title">
+                    {listTitle}
+                  </h1>
+                  {canEditCover && !listCover && (
+                    <AddCoverButton
+                      onChange={handleCoverChange}
+                      uploadMode="remote"
+                      className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100"
+                    />
+                  )}
+                </div>
+                <p className="text-sm text-muted-foreground">{branding.name}</p>
+              </div>
+            </div>
+          </div>
+        </>
+      )}
+
+      <Card className={cn('w-full mx-auto', isCompact ? 'mb-4' : 'max-w-4xl mb-8')}>
+        {!isCompact && (
+          <>
+            <CardHeader className="pb-3">
+              <CardTitle className="text-lg font-bold">Itens da Lista</CardTitle>
+            </CardHeader>
+            <CustomListActionBar
+              selectedCount={selectedCount}
+              disabled={items.length === 0}
+              exportDisabled={exportDisabled}
+              onExport={handleExportSelectedToMyList}
+              onCopy={handleCopyList}
+              onCsv={handleExportCsv}
+              onPdf={handleExportPdf}
+              onClearSelection={clearSelection}
+            />
+          </>
+        )}
+        <CardContent className={cn(isCompact ? 'p-1.5' : 'pt-4')}>
           {isLoading ? (
-            <p className="text-center text-muted-foreground py-8">Carregando itens da lista...</p>
+            <div className="space-y-2 py-2" aria-label="Carregando itens da lista" data-testid="custom-list-skeleton">
+              {[0, 1, 2, 3, 4].map(i => (
+                <Skeleton key={i} className="h-12 w-full rounded-none" />
+              ))}
+            </div>
           ) : items.length === 0 ? (
             <p className="text-center text-muted-foreground py-8">Nenhum item nesta lista.</p>
           ) : (
@@ -652,17 +864,102 @@ const CustomListPage: React.FC = () => {
           )}
         </CardContent>
       </Card>
-      <MadeWithDyad />
+      {!isCompact && <MadeWithDyad />}
+
+      {isCompact && (
+        <>
+          {selectedCount > 0 && !isExportSheetOpen && !isShareOpen && (
+            <CustomListSelectionBar
+              count={selectedCount}
+              disabled={exportDisabled}
+              onClear={clearSelection}
+              onExport={handleExportSelectedToMyList}
+            />
+          )}
+          <CustomListShareSheet
+            open={isShareOpen}
+            onOpenChange={setIsShareOpen}
+            selectedCount={selectedCount}
+            disabled={items.length === 0}
+            onCopy={handleCopyList}
+            onPdf={handleExportPdf}
+            onCsv={handleExportCsv}
+            onNativeShare={canNativeShare ? handleNativeShare : undefined}
+          />
+        </>
+      )}
 
       <Sheet open={isExportSheetOpen} onOpenChange={setIsExportSheetOpen}>
-        <SheetContent side="right" className="sm:max-w-md">
+        <ResponsiveSheetContent side="right" className="sm:max-w-md flex flex-col h-full max-h-screen">
           <SheetHeader>
             <SheetTitle>Exportar Itens para Minha Lista</SheetTitle>
             <SheetDescription>
-              Selecione um AF (Número de Frota) para aplicar a todos os {selectedItemIds.size} itens selecionados antes de exportar para "Minha Lista de Peças".
+              Selecione a lista de destino, o AF (Número de Frota) e ajuste as quantidades que deseja exportar.
             </SheetDescription>
           </SheetHeader>
-          <div className="grid gap-4 py-4">
+          <div className="flex-1 overflow-y-auto py-4 space-y-4 pr-1">
+            <div className="space-y-2">
+              <Label htmlFor="list-for-export">Lista de Destino</Label>
+              {isCreatingList ? (
+                <div className="space-y-2 border p-2.5 rounded-lg bg-primary/5 border-primary/20" data-testid="export-create-list-panel">
+                  <Input
+                    placeholder="Nome da nova lista (ex: Caminhão 42032)"
+                    value={newListName}
+                    onChange={(e) => setNewListName(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        handleCreateExportList();
+                      }
+                    }}
+                    aria-label="Nome da nova lista"
+                    autoFocus
+                    disabled={isSubmittingList}
+                  />
+                  <div className="flex gap-2 justify-end">
+                    <Button type="button" variant="ghost" size="sm" onClick={() => setIsCreatingList(false)} disabled={isSubmittingList}>
+                      Cancelar
+                    </Button>
+                    <Button type="button" size="sm" onClick={handleCreateExportList} disabled={isSubmittingList || !newListName.trim()}>
+                      {isSubmittingList ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Criar'}
+                    </Button>
+                  </div>
+                </div>
+              ) : (
+                <Select
+                  value={selectedListId}
+                  onValueChange={(value) => {
+                    if (value === CREATE_NEW_LIST) {
+                      setNewListName('');
+                      setIsCreatingList(true);
+                      return;
+                    }
+                    setSelectedListId(value);
+                  }}
+                >
+                  <SelectTrigger id="list-for-export">
+                    <SelectValue placeholder="Selecione a lista" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {lists.map(list => (
+                      <SelectItem key={list.id} value={list.id}>
+                        <span className="flex items-center gap-1.5">
+                          <ListIconView name={list.name} icon={list.icon} size="xs" />
+                          {list.name} ({list.items?.length || 0} peças)
+                        </span>
+                      </SelectItem>
+                    ))}
+                    <div className="h-px bg-muted my-1" />
+                    <SelectItem value={CREATE_NEW_LIST} className="text-primary font-bold focus:text-primary">
+                      <span className="flex items-center gap-1.5">
+                        <Plus className="h-3.5 w-3.5" />
+                        Criar nova lista
+                      </span>
+                    </SelectItem>
+                  </SelectContent>
+                </Select>
+              )}
+            </div>
             <div className="space-y-2">
               <Label htmlFor="af-for-export">AF (Número de Frota)</Label>
               {isLoadingAfs ? (
@@ -676,16 +973,99 @@ const CustomListPage: React.FC = () => {
                 />
               )}
             </div>
+
+            <Separator className="my-2" />
+
+            <div className="space-y-3">
+              <Label className="font-bold text-sm text-foreground block">
+                Peças para exportação ({getTargetExportItems().length})
+              </Label>
+              <div className="border rounded-md p-3 bg-muted/20 max-h-[280px] overflow-y-auto space-y-3">
+                {getTargetExportItems().map((item) => {
+                  if (item.type === 'mangueira' && item.mangueira_data) {
+                    const mData = item.mangueira_data;
+                    const subEntries = [
+                      { key: `${item.id}_mangueira`, code: mData.mangueira.codigo, name: `Mangueira: ${mData.mangueira.name || mData.mangueira.codigo} (${mData.corte_cm}cm)` },
+                      { key: `${item.id}_conexao1`, code: mData.conexao1.codigo, name: `Conexão 1: ${mData.conexao1.name || mData.conexao1.codigo}` },
+                      { key: `${item.id}_conexao2`, code: mData.conexao2.codigo, name: `Conexão 2: ${mData.conexao2.name || mData.conexao2.codigo}` },
+                    ];
+
+                    return (
+                      <div key={item.id} className="space-y-2 pb-2 border-b last:border-b-0 last:pb-0">
+                        {subEntries.map((sub) => (
+                          <div key={sub.key} className="flex items-center justify-between gap-2 text-xs">
+                            <div className="flex-1 min-w-0">
+                              <span className="font-bold text-primary block truncate">{sub.code ? `Cód: ${sub.code}` : ''}</span>
+                              <span className="text-foreground truncate block">{sub.name}</span>
+                            </div>
+                            <div className="flex items-center gap-1 shrink-0">
+                              <Label className="text-[10px] text-muted-foreground">Qtd:</Label>
+                              <Input
+                                type="number"
+                                inputMode="numeric"
+                                aria-label={`Quantidade de ${sub.name}`}
+                                value={exportQuantities[sub.key] ?? ''}
+                                onFocus={(e) => e.target.select()}
+                                onChange={(e) => {
+                                  const val = e.target.value;
+                                  setExportQuantities(prev => ({
+                                    ...prev,
+                                    [sub.key]: val === '' ? '' : parseInt(val, 10)
+                                  }));
+                                  setExportQuantityErrors(prev => ({ ...prev, [sub.key]: false }));
+                                }}
+                                className={cn("w-20 h-10 text-center text-sm", exportQuantityErrors[sub.key] && "border-destructive focus-visible:ring-destructive")}
+                              />
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    );
+                  }
+
+                  return (
+                    <div key={item.id} className="flex items-center justify-between gap-2 border-b last:border-b-0 pb-2 last:pb-0 text-xs">
+                      <div className="flex-1 min-w-0">
+                        <span className="font-bold text-primary block truncate">{item.part_code ? `Cód: ${item.part_code}` : ''}</span>
+                        <span className="text-foreground font-medium truncate block">{item.item_name}</span>
+                        {item.description && (
+                          <span className="text-[10px] text-muted-foreground truncate block">{item.description}</span>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <Label className="text-[10px] text-muted-foreground">Qtd:</Label>
+                        <Input
+                          type="number"
+                          inputMode="numeric"
+                          aria-label={`Quantidade de ${item.item_name || item.part_code || 'peça'}`}
+                          value={exportQuantities[item.id] ?? ''}
+                          onFocus={(e) => e.target.select()}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setExportQuantities(prev => ({
+                              ...prev,
+                              [item.id]: val === '' ? '' : parseInt(val, 10)
+                            }));
+                            setExportQuantityErrors(prev => ({ ...prev, [item.id]: false }));
+                          }}
+                          className={cn("w-20 h-10 text-center text-sm", exportQuantityErrors[item.id] && "border-destructive focus-visible:ring-destructive")}
+                        />
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
           </div>
-          <SheetFooter>
-            <Button type="button" variant="outline" onClick={() => setIsExportSheetOpen(false)}>
+          <SheetFooter className="grid grid-cols-2 gap-2 sm:space-x-0 pt-3 border-t pb-[env(safe-area-inset-bottom)]" data-testid="export-sheet-footer">
+            <Button type="button" variant="outline" className="h-11 w-full" onClick={() => setIsExportSheetOpen(false)}>
               <XCircle className="h-4 w-4 mr-2" /> Cancelar
             </Button>
-            <Button type="button" onClick={handleConfirmExport} disabled={!afForExport.trim() || isLoadingAfs}>
-              <Check className="h-4 w-4 mr-2" /> Confirmar Exportação
+            <Button type="button" className="h-11 w-full" onClick={handleConfirmExport} disabled={!afForExport.trim() || !selectedListId || isLoadingAfs}>
+              <Check className="h-4 w-4 mr-2" /> Confirmar
             </Button>
           </SheetFooter>
-        </SheetContent>
+        </ResponsiveSheetContent>
       </Sheet>
     </div>
   );
