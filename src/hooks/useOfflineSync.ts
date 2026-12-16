@@ -3,7 +3,6 @@ import { App, AppState } from '@capacitor/app';
 import { Network, ConnectionStatus } from '@capacitor/network';
 import { BackgroundTask } from '@capawesome/capacitor-background-task';
 import { useSession } from '@/components/SessionContextProvider';
-import { showSuccess, showError } from '@/utils/toast';
 import { Capacitor, PluginListenerHandle } from '@capacitor/core'; // Importar Capacitor
 import { supabase } from '@/integrations/supabase/client'; // Adicionado: Importa a instância supabase
 import { 
@@ -117,15 +116,10 @@ export function useOfflineSync() {
         }
       }
 
-      if (syncCount > 0) {
-        showSuccess(`Sincronização de ${syncCount} apontamento(s) mensal(is) concluída.`);
-      } else {
-        // console.log('OfflineSync: Nenhuma alteração detectada para sincronizar.');
-      }
+      // Sincronização em segundo plano: silenciosa, sem notificações
       return syncCount;
 
     } catch (error) {
-      showError('Erro ao sincronizar dados offline. Verifique sua conexão e tente novamente.');
       console.error('OfflineSync: Erro geral na sincronização:', error);
     }
     return 0;
