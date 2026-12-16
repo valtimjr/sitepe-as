@@ -58,6 +58,9 @@ const nowHHMM = () => {
 
 const TIME_REGEX = /^([0-1]?[0-9]|2[0-3]):[0-5][0-9]$/;
 
+/** Fade curto para os blocos que aparecem ao trocar OS / Percurso / Almoço. */
+const REVEAL = 'animate-in fade-in duration-200 motion-reduce:animate-none';
+
 const toMinutes = (time: string) => {
   const [h, m] = time.split(':').map(Number);
   return h * 60 + m;
@@ -439,7 +442,7 @@ const ServiceOrderForm: React.FC<ServiceOrderFormProps> = ({
       <div className="space-y-3">
         <OsTypeToggle value={kind} onChange={handleKindChange} />
         {!isSimple && (
-          <div className="rounded-lg border px-3 bg-blue-50/40 dark:bg-blue-950/10 border-blue-100 dark:border-blue-900/30">
+          <div className={cn(REVEAL, "rounded-lg border px-3 bg-blue-50/40 dark:bg-blue-950/10 border-blue-100 dark:border-blue-900/30")}>
             <div className="flex items-center justify-between min-h-12">
               <Label htmlFor="is-agregado" className="flex items-center gap-2 text-base font-medium cursor-pointer">
                 <Truck className="h-4 w-4 text-blue-600" /> Agregado
@@ -455,7 +458,7 @@ const ServiceOrderForm: React.FC<ServiceOrderFormProps> = ({
               />
             </div>
             {isAgregado && (
-              <div className="pb-3 space-y-1.5 animate-in fade-in duration-200">
+              <div className={cn(REVEAL, "pb-3 space-y-1.5")}>
                 <Label htmlFor="numero-agregado">
                   Nº Agregado <span className="text-destructive">*</span>
                 </Label>
@@ -487,7 +490,7 @@ const ServiceOrderForm: React.FC<ServiceOrderFormProps> = ({
       </div>
 
       {!isAlmoco && (
-      <section className="space-y-3">
+      <section className={cn(REVEAL, "space-y-3")}>
         <SectionTitle>Identificação</SectionTitle>
         <div ref={afFieldRef} className="space-y-1.5">
           <Label htmlFor="af-input">
@@ -502,7 +505,7 @@ const ServiceOrderForm: React.FC<ServiceOrderFormProps> = ({
           />
         </div>
         {!isSimple && (
-          <div className="space-y-1.5">
+          <div className={cn(REVEAL, "space-y-1.5")}>
             <Label htmlFor="os-number">Nº OS</Label>
             <Input
               id="os-number"
@@ -559,7 +562,7 @@ const ServiceOrderForm: React.FC<ServiceOrderFormProps> = ({
 
       {!isSimple && (
         <>
-          <section className="space-y-3">
+          <section className={cn(REVEAL, "space-y-3")}>
             <SectionTitle>
               <label htmlFor="servico-executado">Serviço</label>
             </SectionTitle>
@@ -574,7 +577,7 @@ const ServiceOrderForm: React.FC<ServiceOrderFormProps> = ({
             />
           </section>
 
-          <div ref={partsRef}>
+          <div ref={partsRef} className={REVEAL}>
             <OsPartsSection parts={parts} dispatch={dispatchParts} subtitle={partsSubtitle} hasError={partsError} />
           </div>
         </>

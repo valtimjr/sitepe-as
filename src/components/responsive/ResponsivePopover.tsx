@@ -1,6 +1,7 @@
 import * as React from 'react';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Drawer, DrawerContent, DrawerDescription, DrawerHeader, DrawerTitle, DrawerTrigger } from '@/components/ui/drawer';
+import AnimatedHeight from '@/components/motion/AnimatedHeight';
 import { useIsCompact } from '@/hooks/use-compact';
 import { cn } from '@/lib/utils';
 
@@ -62,7 +63,7 @@ export const ResponsivePopoverContent: React.FC<ResponsivePopoverContentProps> =
   if (!isCompact) {
     return (
       <PopoverContent align={align} className={cn(className, popoverClassName)} {...props}>
-        {children}
+        <AnimatedHeight>{children}</AnimatedHeight>
       </PopoverContent>
     );
   }
@@ -77,7 +78,9 @@ export const ResponsivePopoverContent: React.FC<ResponsivePopoverContentProps> =
       ) : (
         <DrawerTitle className="sr-only">Detalhes</DrawerTitle>
       )}
-      <div className="overflow-y-auto overscroll-contain px-4 pb-4 pt-2">{children}</div>
+      <div className="overflow-y-auto overscroll-contain px-4 pb-4 pt-2">
+        <AnimatedHeight>{children}</AnimatedHeight>
+      </div>
     </DrawerContent>
   );
 };

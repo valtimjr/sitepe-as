@@ -8,6 +8,7 @@ import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from '@/components/ui/command';
 import { Drawer, DrawerContent, DrawerDescription, DrawerHeader, DrawerTitle } from '@/components/ui/drawer';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
+import AnimatedHeight from '@/components/motion/AnimatedHeight';
 import { useIsCompact } from '@/hooks/use-compact';
 import { tap } from '@/lib/haptics';
 import { cn } from '@/lib/utils';
@@ -199,7 +200,9 @@ const ReportFilterPanel: React.FC<ReportFilterPanelProps> = ({
             <DrawerTitle>Filtros</DrawerTitle>
             <DrawerDescription>As mudanças valem ao tocar em Aplicar.</DrawerDescription>
           </DrawerHeader>
-          <div className="flex-1 overflow-y-auto overscroll-contain px-4 pb-4">{body}</div>
+          <div className="flex-1 overflow-y-auto overscroll-contain px-4 pb-4">
+            <AnimatedHeight>{body}</AnimatedHeight>
+          </div>
           {footer}
         </DrawerContent>
       </Drawer>

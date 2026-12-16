@@ -30,6 +30,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Drawer, DrawerContent, DrawerDescription, DrawerFooter, DrawerHeader, DrawerTitle } from "@/components/ui/drawer";
+import AnimatedHeight from "@/components/motion/AnimatedHeight";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -1041,11 +1042,13 @@ const AdminReportPage = () => {
         <Drawer open={isReportDialogOpen} onOpenChange={setIsReportDialogOpen} shouldScaleBackground={false}>
           <DrawerContent className="max-h-[92vh] rounded-none">
             <div className="overflow-y-auto overscroll-contain">
-              <DrawerHeader className="text-left">
-                <DrawerTitle>Gerar Relatório</DrawerTitle>
-                <DrawerDescription>{reportDescription}</DrawerDescription>
-              </DrawerHeader>
-              <div className="px-4">{reportOptions}</div>
+              <AnimatedHeight>
+                <DrawerHeader className="text-left">
+                  <DrawerTitle>Gerar Relatório</DrawerTitle>
+                  <DrawerDescription>{reportDescription}</DrawerDescription>
+                </DrawerHeader>
+                <div className="px-4">{reportOptions}</div>
+              </AnimatedHeight>
             </div>
             <DrawerFooter className="flex-row border-t pb-[calc(1rem+env(safe-area-inset-bottom))]">{reportButtons}</DrawerFooter>
           </DrawerContent>

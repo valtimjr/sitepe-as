@@ -5,6 +5,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
+import AnimatedHeight from '@/components/motion/AnimatedHeight';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import PartSearchInput from '@/components/PartSearchInput';
 import RelatedPartDisplay from '@/components/RelatedPartDisplay';
@@ -178,6 +179,9 @@ const MenuItemFormSheet: React.FC<MenuItemFormSheetProps> = ({
     </button>
   );
 
+  // Só a gaveta de baixo (celular) muda de altura; o painel lateral ocupa a tela toda.
+  const FieldsWrapper = isCompact ? AnimatedHeight : 'div';
+
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent
@@ -194,7 +198,8 @@ const MenuItemFormSheet: React.FC<MenuItemFormSheetProps> = ({
         </SheetHeader>
 
         <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col">
-          <div className="flex-1 space-y-5 overflow-y-auto overscroll-contain px-4 py-4">
+          <div className="flex-1 overflow-y-auto overscroll-contain px-4 py-4">
+            <FieldsWrapper className="space-y-5">
             <div className="space-y-2">
               <Label htmlFor="menu-item-title">Título</Label>
               <Input id="menu-item-title" value={title} onChange={e => setTitle(e.target.value)} className="h-11" required />
@@ -326,6 +331,7 @@ const MenuItemFormSheet: React.FC<MenuItemFormSheetProps> = ({
                 </div>
               )}
             </div>
+            </FieldsWrapper>
           </div>
 
           <div className="grid grid-cols-2 gap-2 border-t bg-background px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))]">

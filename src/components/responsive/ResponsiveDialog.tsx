@@ -15,6 +15,7 @@ import {
   DrawerHeader,
   DrawerTitle,
 } from '@/components/ui/drawer';
+import AnimatedHeight from '@/components/motion/AnimatedHeight';
 import { useIsCompact } from '@/hooks/use-compact';
 import { cn } from '@/lib/utils';
 
@@ -62,7 +63,8 @@ export const ResponsiveDialogContent: React.FC<ContentProps> = ({
   if (!isCompact) {
     return (
       <DialogContent className={cn(className, dialogClassName)} {...props}>
-        {children}
+        {/* Repete o grid/gap do DialogContent para manter o espaçamento entre os filhos. */}
+        <AnimatedHeight className="grid gap-4">{children}</AnimatedHeight>
       </DialogContent>
     );
   }
@@ -71,7 +73,9 @@ export const ResponsiveDialogContent: React.FC<ContentProps> = ({
       className={cn('max-h-[90vh] pb-safe rounded-none [&>div:first-child]:rounded-none', className, drawerClassName)}
       {...props}
     >
-      <div className="overflow-y-auto overscroll-contain px-4 pb-4">{children}</div>
+      <div className="overflow-y-auto overscroll-contain px-4 pb-4">
+        <AnimatedHeight>{children}</AnimatedHeight>
+      </div>
     </DrawerContent>
   );
 };

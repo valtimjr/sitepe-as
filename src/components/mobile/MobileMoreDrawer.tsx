@@ -3,6 +3,7 @@ import { Drawer, DrawerContent, DrawerDescription, DrawerHeader, DrawerTitle } f
 import { useSession } from '@/components/SessionContextProvider';
 import LoginModal from '@/components/LoginModal';
 import MoreMenuContent from '@/components/rail/MoreMenuContent';
+import AnimatedHeight from '@/components/motion/AnimatedHeight';
 
 interface MobileMoreDrawerProps {
   open: boolean;
@@ -26,7 +27,9 @@ const MobileMoreDrawer: React.FC<MobileMoreDrawerProps> = ({ open, onOpenChange 
             <DrawerDescription>{session ? `Conectado como ${profile?.first_name || 'Usuário'}` : 'Você está navegando como visitante'}</DrawerDescription>
           </DrawerHeader>
           <div className="overflow-y-auto overflow-x-hidden overscroll-contain pb-4">
-            <MoreMenuContent showLists onClose={() => onOpenChange(false)} onLogin={() => setIsLoginOpen(true)} />
+            <AnimatedHeight>
+              <MoreMenuContent showLists onClose={() => onOpenChange(false)} onLogin={() => setIsLoginOpen(true)} />
+            </AnimatedHeight>
           </div>
         </DrawerContent>
       </Drawer>
