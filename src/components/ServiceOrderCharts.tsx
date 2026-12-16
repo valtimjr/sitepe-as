@@ -13,6 +13,7 @@ import { useSession } from '@/components/SessionContextProvider';
 import { useCompany } from '@/context/CompanyContext';
 import { calculateDuration, formatDuration } from '@/lib/utils';
 import { calculateDailyTimesAndGaps } from '@/services/shiftService';
+import { useUserShift } from '@/hooks/useUserShift';
 
 const BLUE_COLORS = ['#2563eb', '#3b82f6', '#60a5fa', '#93c5fd', '#bfdbfe', '#1d4ed8', '#1e40af', '#1e3a8a'];
 
@@ -31,6 +32,9 @@ const BarChartTooltip = ({ active, payload, label }: any) => {
           if (item.dataKey === 'percursoMinutes') {
             displayName = 'Percurso';
             textColor = 'text-red-600 dark:text-red-400';
+          } else if (item.dataKey === 'lunchMinutes') {
+            displayName = 'Almoço';
+            textColor = 'text-amber-600 dark:text-amber-400';
           } else if (item.dataKey === 'waitingMinutes') {
             displayName = 'Aguardando Serviço';
             textColor = 'text-green-600 dark:text-green-400';
@@ -50,31 +54,14 @@ const BarChartTooltip = ({ active, payload, label }: any) => {
 };
 
 const MonthlyPerformanceContent: React.FC<{ currentDate: Date; company: string }> = ({ currentDate, company }) => {
-  const { user, profile } = useSession();
+  const { user } = useSession();
+  const shiftRef = useUserShift();
   const [loading, setLoading] = useState(true);
-  const [userShift, setUserShift] = useState<any>(null);
-  const [monthlyData, setMonthlyData] = useState<{ date: string; day: string; minutes: number; percursoMinutes: number; waitingMinutes: number; total: number }[]>([]);
+  const [monthlyData, setMonthlyData] = useState<{ date: string; day: string; minutes: number; percursoMinutes: number; waitingMinutes: number; lunchMinutes: number; total: number }[]>([]);
   const [totalMonthlyOsMinutes, setTotalMonthlyOsMinutes] = useState(0);
   const [totalMonthlyPercursoMinutes, setTotalMonthlyPercursoMinutes] = useState(0);
   const [totalMonthlyWaitingMinutes, setTotalMonthlyWaitingMinutes] = useState(0);
-
-  useEffect(() => {
-    const fetchUserShift = async () => {
-      if (!profile?.shift_code) return;
-      try {
-        const { data } = await supabase
-          .from('shifts')
-          .select('id, name, ref_code, entry_time, exit_time')
-          .eq('ref_code', profile.shift_code)
-          .eq('company', company)
-          .maybeSingle();
-        if (data) setUserShift(data);
-      } catch (err) {
-        console.error('Error fetching shift:', err);
-      }
-    };
-    fetchUserShift();
-  }, [profile?.shift_code, company]);
+  const [totalMonthlyLunchMinutes, setTotalMonthlyLunchMinutes] = useState(0);
 
   useEffect(() => {
     const fetchMonthlyData = async () => {
@@ -105,6 +92,7 @@ const MonthlyPerformanceContent: React.FC<{ currentDate: Date; company: string }
         let totalOs = 0;
         let totalPercurso = 0;
         let totalWaiting = 0;
+        let totalLunch = 0;
 
         const daysInMonth = eachDayOfInterval({
           start: startOfMonth(currentDate),
@@ -115,12 +103,12 @@ const MonthlyPerformanceContent: React.FC<{ currentDate: Date; company: string }
           const dateStr = format(day, 'yyyy-MM-dd');
           const osListForDay = recordsMap.get(dateStr) || [];
           
-          const shiftRef = userShift || profile?.shift_code;
           const breakdown = calculateDailyTimesAndGaps(osListForDay, day, shiftRef);
 
           totalOs += breakdown.osMinutes;
           totalPercurso += breakdown.percursoMinutes;
           totalWaiting += breakdown.waitingMinutes;
+          totalLunch += breakdown.lunchMinutes;
 
           return {
             date: dateStr,
@@ -128,6 +116,7 @@ const MonthlyPerformanceContent: React.FC<{ currentDate: Date; company: string }
             minutes: breakdown.osMinutes,
             percursoMinutes: breakdown.percursoMinutes,
             waitingMinutes: breakdown.waitingMinutes,
+            lunchMinutes: breakdown.lunchMinutes,
             total: breakdown.totalMinutes
           };
         });
@@ -136,6 +125,7 @@ const MonthlyPerformanceContent: React.FC<{ currentDate: Date; company: string }
         setTotalMonthlyOsMinutes(totalOs);
         setTotalMonthlyPercursoMinutes(totalPercurso);
         setTotalMonthlyWaitingMinutes(totalWaiting);
+        setTotalMonthlyLunchMinutes(totalLunch);
 
       } catch (err) {
         console.error('Error fetching monthly data:', err);
@@ -145,7 +135,7 @@ const MonthlyPerformanceContent: React.FC<{ currentDate: Date; company: string }
     };
 
     fetchMonthlyData();
-  }, [user, currentDate, company, userShift, profile?.shift_code]);
+  }, [user, currentDate, company, shiftRef]);
 
   return (
     <div className="space-y-6">
@@ -175,15 +165,18 @@ const MonthlyPerformanceContent: React.FC<{ currentDate: Date; company: string }
               </p>
             </div>
             <div className="text-center bg-green-50/50 dark:bg-green-950/20 p-2.5 rounded-lg border border-green-100/50">
-              <p className="text-[10px] sm:text-xs text-muted-foreground uppercase tracking-wider font-bold">Aguardando</p>
-              <p className="text-base sm:text-xl font-extrabold text-green-600 dark:text-green-400 mt-1">
-                {formatDuration(totalMonthlyWaitingMinutes)}
+              <p className="text-[10px] sm:text-xs text-muted-foreground uppercase tracking-wider font-bold">Hora parada</p>
+              <p className="text-base sm:text-xl font-extrabold text-amber-600 dark:text-amber-400 mt-1">
+                {formatDuration(totalMonthlyWaitingMinutes + totalMonthlyLunchMinutes)}
+              </p>
+              <p className="mt-0.5 text-[10px] text-muted-foreground tabular-nums">
+                Aguard. {formatDuration(totalMonthlyWaitingMinutes)} · Almoço {formatDuration(totalMonthlyLunchMinutes)}
               </p>
             </div>
             <div className="text-center bg-slate-50 dark:bg-slate-900/40 p-2.5 rounded-lg border border-slate-200 dark:border-slate-800">
               <p className="text-[10px] sm:text-xs text-muted-foreground uppercase tracking-wider font-bold">Total Geral</p>
               <p className="text-base sm:text-xl font-extrabold text-slate-800 dark:text-slate-200 mt-1">
-                {formatDuration(totalMonthlyOsMinutes + totalMonthlyPercursoMinutes + totalMonthlyWaitingMinutes)}
+                {formatDuration(totalMonthlyOsMinutes + totalMonthlyPercursoMinutes + totalMonthlyWaitingMinutes + totalMonthlyLunchMinutes)}
               </p>
             </div>
           </div>
@@ -225,6 +218,14 @@ const MonthlyPerformanceContent: React.FC<{ currentDate: Date; company: string }
                   maxBarSize={25}
                 />
                 <Bar
+                  dataKey="lunchMinutes"
+                  name="Almoço"
+                  fill="#f59e0b"
+                  stackId="a"
+                  radius={[0, 0, 0, 0]}
+                  maxBarSize={25}
+                />
+                <Bar
                   dataKey="waitingMinutes"
                   name="Aguardando Serviço"
                   fill="#16a34a"
@@ -248,32 +249,13 @@ interface ServiceOrderChartsProps {
 
 export const ServiceOrderCharts: React.FC<ServiceOrderChartsProps> = ({ osList, currentDate }) => {
   const { company } = useCompany();
-  const { profile } = useSession();
+  const shiftRef = useUserShift();
   const [isMonthlyOpen, setIsMonthlyOpen] = useState(false);
-  const [userShift, setUserShift] = useState<any>(null);
 
-  useEffect(() => {
-    const fetchUserShift = async () => {
-      if (!profile?.shift_code) return;
-      try {
-        const { data } = await supabase
-          .from('shifts')
-          .select('id, name, ref_code, entry_time, exit_time')
-          .eq('ref_code', profile.shift_code)
-          .eq('company', company)
-          .maybeSingle();
-        if (data) setUserShift(data);
-      } catch (err) {
-        console.error('Error fetching shift:', err);
-      }
-    };
-    fetchUserShift();
-  }, [profile?.shift_code, company]);
-
-  const dailyBreakdown = useMemo(() => {
-    const shiftRef = userShift || profile?.shift_code;
-    return calculateDailyTimesAndGaps(osList, currentDate, shiftRef);
-  }, [osList, currentDate, userShift, profile?.shift_code]);
+  const dailyBreakdown = useMemo(
+    () => calculateDailyTimesAndGaps(osList, currentDate, shiftRef),
+    [osList, currentDate, shiftRef],
+  );
 
   // Prepare data for Daily Donut Chart including OS, Percurso and Aguardando gaps
   const dailyData = useMemo(() => {
@@ -294,6 +276,10 @@ export const ServiceOrderCharts: React.FC<ServiceOrderChartsProps> = ({ osList, 
         if (duration <= 0) return;
 
         const isPercurso = !!os.is_percurso;
+        if (os.is_almoco) {
+          slices.push({ name: 'Almoço', value: duration, timeStr: `${os.hora_inicio} - ${os.hora_final}`, color: '#f59e0b' });
+          return;
+        }
         const name = isPercurso
           ? (os.af ? `Percurso (AF: ${os.af})` : 'Percurso')
           : (os.os || os.af || 'Sem ID');
@@ -405,8 +391,11 @@ export const ServiceOrderCharts: React.FC<ServiceOrderChartsProps> = ({ osList, 
               <p className="font-extrabold text-red-600 dark:text-red-400 mt-0.5">{formatDuration(dailyBreakdown.percursoMinutes)}</p>
             </div>
             <div className="text-center border-r border-border pr-0.5">
-              <span className="text-[9px] text-muted-foreground uppercase font-bold">Aguardando</span>
-              <p className="font-extrabold text-green-600 dark:text-green-400 mt-0.5">{formatDuration(dailyBreakdown.waitingMinutes)}</p>
+              <span className="text-[9px] text-muted-foreground uppercase font-bold">Hora parada</span>
+              <p className="font-extrabold text-amber-600 dark:text-amber-400 mt-0.5">{formatDuration(dailyBreakdown.idleMinutes)}</p>
+              <p className="text-[9px] text-muted-foreground tabular-nums" title="Aguardando serviço · Almoço">
+                {formatDuration(dailyBreakdown.waitingMinutes)} · {formatDuration(dailyBreakdown.lunchMinutes)}
+              </p>
             </div>
             <div className="text-center">
               <span className="text-[9px] text-muted-foreground uppercase font-bold">Total</span>

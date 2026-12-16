@@ -1,8 +1,8 @@
-import { format, getDay, parseISO } from 'date-fns';
+import { format, parseISO } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
 import { Ban, CheckCircle, Info, Syringe, XCircle, type LucideIcon } from 'lucide-react';
 import type { Apontamento } from '@/services/partListService';
-import { getShiftSchedule } from '@/services/shiftService';
+import { timesheetScheduleAt, type ScheduleRef } from '@/services/shiftService';
 
 export type StatusKey = 'Folga' | 'Falta' | 'Atestado' | 'Suspensao' | 'Outros';
 
@@ -90,20 +90,8 @@ export interface DaySchedule {
   status?: string;
 }
 
-export const getScheduleForDay = (day: Date, shift: ShiftInfo | null): DaySchedule => {
-  if (!shift) return {};
-  if (['Turno A', 'Turno B', 'Turno C'].includes(shift.name)) {
-    const { entry, exit, status } = getShiftSchedule(day, shift.name);
-    return { entry, exit, status };
-  }
-  if (shift.entry_time && shift.exit_time) {
-    // Domingo é folga nos turnos fixos com horário próprio
-    if (getDay(day) === 0) return { status: 'Folga' };
-    return { entry: shift.entry_time.slice(0, 5), exit: shift.exit_time.slice(0, 5) };
-  }
-  const { entry, exit, status } = getShiftSchedule(day, shift.name);
-  return { entry, exit, status };
-};
+/** Horário do turno no dia (6x1 antes de 16/12/2026; depois, 4x2 ou fixo conforme o histórico). */
+export const getScheduleForDay = (day: Date, shift: ShiftInfo | ScheduleRef | null): DaySchedule => timesheetScheduleAt(day, shift);
 
 export interface MonthSummaryData {
   totalMinutes: number;

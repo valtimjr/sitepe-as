@@ -20,6 +20,7 @@ import { useIsCompact } from '@/hooks/use-compact';
 import { tap } from '@/lib/haptics';
 import { cn, formatDuration } from '@/lib/utils';
 import type { ProcessedSnapshot } from '@/services/adminReportSnapshotService';
+import IdleBreakdown from '@/components/service-orders/IdleBreakdown';
 
 const COLORS = ['#2563eb', '#3b82f6', '#60a5fa', '#93c5fd', '#bfdbfe', '#1d4ed8', '#1e40af', '#1e3a8a'];
 const BARS_PER_SCREEN = 14;
@@ -32,6 +33,7 @@ interface Totals {
   os: number;
   percurso: number;
   waiting: number;
+  lunch: number;
   total: number;
 }
 
@@ -40,8 +42,8 @@ interface ReportChartsProps {
   selectedDate: Date;
   dailyChartData: DailySlice[];
   monthlyChartData: MonthlySlice[];
-  dailyTimes: { osMinutes: number; percursoMinutes: number; waitingMinutes: number; totalMinutes: number };
-  summaryTotals: { osMinutes: number; percursoMinutes: number; aguardandoMinutes: number; totalMinutes: number };
+  dailyTimes: { osMinutes: number; percursoMinutes: number; waitingMinutes: number; lunchMinutes: number; totalMinutes: number };
+  summaryTotals: { osMinutes: number; percursoMinutes: number; aguardandoMinutes: number; lunchMinutes: number; totalMinutes: number };
   /** "Ver resumo deste dia": muda para o modo Dia na data tocada. */
   onSelectDay: (date: Date) => void;
 }
@@ -60,6 +62,9 @@ const BarChartTooltip = ({ active, payload, label }: any) => {
         if (item.dataKey === 'percursoMinutes') {
           displayName = 'Percurso';
           textColor = 'text-red-600 dark:text-red-400';
+        } else if (item.dataKey === 'lunchMinutes') {
+          displayName = 'Almoço';
+          textColor = 'text-amber-600 dark:text-amber-400';
         } else if (item.dataKey === 'waitingMinutes') {
           displayName = 'Aguardando Serviço';
           textColor = 'text-green-600 dark:text-green-400';
@@ -95,25 +100,30 @@ const TotalsRow: React.FC<{ totals: Totals }> = ({ totals }) => {
   const items = [
     { label: 'OS', value: totals.os, className: 'text-blue-600 dark:text-blue-400' },
     { label: 'Percurso', value: totals.percurso, className: 'text-red-600 dark:text-red-400' },
-    { label: 'Aguardando', value: totals.waiting, className: 'text-green-600 dark:text-green-400' },
+    { label: 'Hora parada', value: totals.waiting + totals.lunch, className: 'text-amber-600 dark:text-amber-400' },
     { label: 'Total', value: totals.total, className: 'text-foreground' },
   ];
   return (
-    <div className="grid grid-cols-4 gap-1.5">
-      {items.map(item => (
-        <div key={item.label} className="min-w-0 rounded-lg border bg-muted/30 px-1 py-1.5 text-center">
-          <span className="block truncate text-[9px] font-bold uppercase text-muted-foreground">{item.label}</span>
-          <span className={cn('block truncate text-xs font-extrabold tabular-nums sm:text-sm', item.className)}>
-            {formatDuration(item.value)}
-          </span>
-        </div>
-      ))}
+    <div className="space-y-1">
+      <div className="grid grid-cols-4 gap-1.5">
+        {items.map(item => (
+          <div key={item.label} className="min-w-0 rounded-lg border bg-muted/30 px-1 py-1.5 text-center">
+            <span className="block truncate text-[9px] font-bold uppercase text-muted-foreground">{item.label}</span>
+            <span className={cn('block truncate text-xs font-extrabold tabular-nums sm:text-sm', item.className)}>
+              {formatDuration(item.value)}
+            </span>
+          </div>
+        ))}
+      </div>
+      {totals.waiting + totals.lunch > 0 && (
+        <IdleBreakdown className="justify-end" waitingMinutes={totals.waiting} lunchMinutes={totals.lunch} />
+      )}
     </div>
   );
 };
 
 const sliceColor = (entry: DailySlice, i: number) =>
-  entry.is_waiting ? '#16a34a' : entry.is_percurso ? '#ef4444' : COLORS[i % COLORS.length];
+  entry.is_waiting ? '#16a34a' : entry.is_lunch ? '#f59e0b' : entry.is_percurso ? '#ef4444' : COLORS[i % COLORS.length];
 
 const ReportCharts: React.FC<ReportChartsProps> = ({
   dateMode,
@@ -226,6 +236,7 @@ const ReportCharts: React.FC<ReportChartsProps> = ({
                   os: dailyTimes.osMinutes,
                   percurso: dailyTimes.percursoMinutes,
                   waiting: dailyTimes.waitingMinutes,
+                  lunch: dailyTimes.lunchMinutes,
                   total: dailyTimes.totalMinutes,
                 }}
               />
@@ -296,6 +307,7 @@ const ReportCharts: React.FC<ReportChartsProps> = ({
                   os: summaryTotals.osMinutes,
                   percurso: summaryTotals.percursoMinutes,
                   waiting: summaryTotals.aguardandoMinutes,
+                  lunch: summaryTotals.lunchMinutes,
                   total: summaryTotals.totalMinutes,
                 }}
               />
@@ -320,6 +332,9 @@ const ReportCharts: React.FC<ReportChartsProps> = ({
                       <Bar dataKey="percursoMinutes" name="Percurso" fill="#dc2626" stackId="a" className="cursor-pointer">
                         {monthlyChartData.map(entry => <Cell key={entry.date} fillOpacity={barOpacity(entry)} />)}
                       </Bar>
+                      <Bar dataKey="lunchMinutes" name="Almoço" fill="#f59e0b" stackId="a" className="cursor-pointer">
+                        {monthlyChartData.map(entry => <Cell key={entry.date} fillOpacity={barOpacity(entry)} />)}
+                      </Bar>
                       <Bar dataKey="waitingMinutes" name="Aguardando Serviço" fill="#16a34a" stackId="a" radius={[2, 2, 0, 0]} className="cursor-pointer">
                         {monthlyChartData.map(entry => <Cell key={entry.date} fillOpacity={barOpacity(entry)} />)}
                       </Bar>
@@ -336,7 +351,8 @@ const ReportCharts: React.FC<ReportChartsProps> = ({
                       os: selectedBar.minutes,
                       percurso: selectedBar.percursoMinutes,
                       waiting: selectedBar.waitingMinutes,
-                      total: selectedBar.minutes + selectedBar.percursoMinutes + selectedBar.waitingMinutes,
+                      lunch: selectedBar.lunchMinutes,
+                      total: selectedBar.minutes + selectedBar.percursoMinutes + selectedBar.waitingMinutes + selectedBar.lunchMinutes,
                     }}
                   />
                   <Button variant="outline" size="sm" className="h-10 w-full" onClick={viewDaySummary}>

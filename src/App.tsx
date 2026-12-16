@@ -26,6 +26,7 @@ import AppHeader from "./components/AppHeader";
 import CookieConsentBanner from "./components/CookieConsentBanner";
 import { useOfflineSync } from "./hooks/useOfflineSync";
 import WelcomeModal from "./components/WelcomeModal";
+import ScheduleChoiceDialog from "./components/schedule/ScheduleChoiceDialog";
 import { CompanyProvider, DEFAULT_COMPANY } from "./context/CompanyContext";
 import { MobileNavProvider, useMobileNav } from "./context/MobileNavContext";
 import { useIsCompact } from "./hooks/use-compact";
@@ -107,6 +108,7 @@ const CompanyLayout = () => {
         </div>
       </div>
       <WelcomeModal />
+      <ScheduleChoiceDialog />
       <CookieConsentBanner />
       {isCompact && (
         <>

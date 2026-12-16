@@ -76,11 +76,14 @@ export function isInsideListSelector(target: EventTarget | null | undefined): bo
 export function calculateOsAndPercursoTimes(osList: any[], date?: Date, shiftOrTurn?: any) {
   let osMinutes = 0;
   let percursoMinutes = 0;
+  let lunchMinutes = 0;
   
   if (Array.isArray(osList)) {
     osList.forEach(os => {
       const duration = calculateDuration(os.hora_inicio, os.hora_final);
-      if (os.is_percurso) {
+      if (os.is_almoco) {
+        lunchMinutes += duration;
+      } else if (os.is_percurso) {
         percursoMinutes += duration;
       } else {
         osMinutes += duration;
@@ -101,7 +104,10 @@ export function calculateOsAndPercursoTimes(osList: any[], date?: Date, shiftOrT
     osMinutes,
     percursoMinutes,
     waitingMinutes,
-    totalMinutes: osMinutes + percursoMinutes + waitingMinutes,
+    lunchMinutes,
+    /** Hora parada = Aguardando serviço + Almoço. */
+    idleMinutes: waitingMinutes + lunchMinutes,
+    totalMinutes: osMinutes + percursoMinutes + waitingMinutes + lunchMinutes,
     waitingIntervals
   };
 }

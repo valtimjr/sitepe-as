@@ -39,6 +39,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 import ServiceOrderPartPicker from '@/components/service-orders/ServiceOrderPartPicker';
 import QuantityStepper from '@/components/service-orders/QuantityStepper';
 import { mergeParts, type PickedPart } from '@/components/service-orders/mergeParts';
+import OsLunchCard from '@/components/service-orders/OsLunchCard';
 
 const PartPickerSheet = lazy(() => import('@/components/service-orders/PartPickerSheet'));
 
@@ -510,6 +511,21 @@ const ServiceOrderListDisplay: React.FC<ServiceOrderListDisplayProps> = ({
 
   const isPercurso = !!group.is_percurso;
   const partsCount = group.parts?.length || 0;
+
+  if (group.is_almoco) {
+    return (
+      <OsLunchCard
+        os={group}
+        variant={compact ? 'mobile' : 'desktop'}
+        isSelected={isSelected}
+        onSelectChange={onSelectChange}
+        highlighted={highlighted}
+        readOnly={readOnly}
+        onEdit={onEdit}
+        onDelete={onDelete}
+      />
+    );
+  }
 
   if (compact) {
     const editingPart = editingPartIndex !== null ? group.parts?.[editingPartIndex] ?? null : null;

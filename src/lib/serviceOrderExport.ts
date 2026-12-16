@@ -9,6 +9,7 @@ export interface InvalidTimeEntry {
   af: string;
   os: string;
   isPercurso: boolean;
+  isAlmoco?: boolean;
   reason: 'missing' | 'invalid';
   hora_inicio: string;
   hora_final: string;
@@ -32,6 +33,7 @@ export function validateExportTimes(osList: ServiceOrderData[]): InvalidTimeEntr
       af: os.af || '',
       os: os.os || '',
       isPercurso: !!os.is_percurso,
+      isAlmoco: !!os.is_almoco,
       hora_inicio: os.hora_inicio || '',
       hora_final: os.hora_final || '',
     };
@@ -107,7 +109,9 @@ export function buildInvalidTimesMessage(entries: InvalidTimeEntry[]): { title: 
   const title = 'Não é possível calcular corretamente o Aguardando Serviço.';
 
   const describe = (e: InvalidTimeEntry, separator: string) => {
-    let label = e.isPercurso
+    let label = e.isAlmoco
+      ? 'Almoço'
+      : e.isPercurso
       ? `Percurso${e.af ? ` (AF: ${e.af})` : ''}`
       : `AF: ${e.af}${e.os ? `${separator}OS: ${e.os}` : ''}`;
     if (e.reason === 'invalid') {

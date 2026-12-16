@@ -24,6 +24,15 @@ import { showError, showSuccess } from '@/utils/toast';
 import { normalizeBadge } from '@/lib/badge';
 import { cn } from '@/lib/utils';
 import { AdminUser, AttributeOption, ROLE_LABELS, UserRole, fullName, initials } from './userTypes';
+import ShiftHistory from './ShiftHistory';
+import { invalidateShiftAssignments } from '@/hooks/useShiftAssignments';
+import { SCHEDULE_CUTOFF, toOpDate } from '@/domain/schedule';
+
+/** Data padrão da troca: hoje, ou o início da 4x2 se ainda não chegou. */
+const defaultValidFrom = () => {
+  const today = toOpDate(new Date());
+  return today < SCHEDULE_CUTOFF ? SCHEDULE_CUTOFF : today;
+};
 
 interface Draft {
   first_name: string;
@@ -129,11 +138,14 @@ const UserEditSheet: React.FC<Props> = ({ user, users, professions, shifts, isAd
   const [saving, setSaving] = useState(false);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [confirmAdmin, setConfirmAdmin] = useState(false);
+  const [validFrom, setValidFrom] = useState<string>(defaultValidFrom);
+  const [historyVersion, setHistoryVersion] = useState(0);
 
   useEffect(() => {
     if (user) {
       setDraft(toDraft(user));
       setBadgeError('');
+      setValidFrom(defaultValidFrom());
     }
   }, [user]);
 
@@ -168,20 +180,46 @@ const UserEditSheet: React.FC<Props> = ({ user, users, professions, shifts, isAd
 
   const save = async () => {
     if (!user || !dirty || badgeOwner) return;
-    setSaving(true);
-    setBadgeError('');
-    const { error } = await supabase
-      .from('profiles')
-      .update({ ...patch, updated_at: new Date().toISOString() })
-      .eq('id', user.id);
-    setSaving(false);
-    if (error) {
-      if (error.message.includes('badge_taken')) setBadgeError('Este crachá já está em uso.');
-      else showError('Erro ao salvar usuário: ' + error.message);
+    const shiftChanged = 'shift_code' in patch;
+    if (shiftChanged && !/^\d{4}-\d{2}-\d{2}$/.test(validFrom)) {
+      showError('Informe a data em que a nova escala começa.');
       return;
     }
-    showSuccess(`${fullName({ ...user, ...patch })} atualizado.`);
-    onSaved({ ...user, ...patch });
+    setSaving(true);
+    setBadgeError('');
+    const { shift_code: newShift, ...profilePatch } = patch;
+    if (Object.keys(profilePatch).length > 0) {
+      const { error } = await supabase
+        .from('profiles')
+        .update({ ...profilePatch, updated_at: new Date().toISOString() })
+        .eq('id', user.id);
+      if (error) {
+        setSaving(false);
+        if (error.message.includes('badge_taken')) setBadgeError('Este crachá já está em uso.');
+        else showError('Erro ao salvar usuário: ' + error.message);
+        return;
+      }
+    }
+    // Troca de escala: grava no histórico (vale a partir da data) e mantém os dias anteriores
+    let shiftNow = user.shift_code;
+    if (shiftChanged) {
+      const { error } = await supabase.rpc('admin_set_user_schedule', {
+        p_user_id: user.id,
+        p_ref_code: newShift ?? null,
+        p_valid_from: validFrom,
+      });
+      if (error) {
+        setSaving(false);
+        showError('Erro ao trocar a escala: ' + error.message);
+        return;
+      }
+      invalidateShiftAssignments(user.id);
+      setHistoryVersion((v) => v + 1);
+      if (validFrom <= toOpDate(new Date())) shiftNow = newShift ?? null;
+    }
+    setSaving(false);
+    showSuccess(`${fullName({ ...user, ...profilePatch })} atualizado.`);
+    onSaved({ ...user, ...profilePatch, shift_code: shiftNow });
   };
 
   const preview = draft ? { first_name: draft.first_name, last_name: draft.last_name } : null;
@@ -295,6 +333,20 @@ const UserEditSheet: React.FC<Props> = ({ user, users, professions, shifts, isAd
                       onChange={(v) => set('shift_code', v)}
                     />
                   </div>
+                  {'shift_code' in patch && (
+                    <div className="space-y-1.5">
+                      <Label htmlFor="user-shift-from">Nova escala vale a partir de</Label>
+                      <Input
+                        id="user-shift-from"
+                        type="date"
+                        value={validFrom}
+                        onChange={(e) => setValidFrom(e.target.value)}
+                        data-testid="user-shift-valid-from"
+                      />
+                      <p className="text-xs text-muted-foreground">Os dias anteriores continuam com a escala antiga.</p>
+                    </div>
+                  )}
+                  <ShiftHistory userId={user.id} shifts={shifts} canEdit={isAdmin} version={historyVersion} />
                 </section>
 
                 <section className="space-y-3">

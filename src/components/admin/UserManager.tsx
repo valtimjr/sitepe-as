@@ -18,6 +18,7 @@ import { useIsCompact } from '@/hooks/use-compact';
 import { showError } from '@/utils/toast';
 import { tap } from '@/lib/haptics';
 import { cn } from '@/lib/utils';
+import { shiftLabel } from '@/services/shiftService';
 import UserEditSheet from './users/UserEditSheet';
 import {
   AdminUser,
@@ -259,12 +260,12 @@ const UserManager: React.FC = () => {
     const [usersRes, profRes, shiftRes] = await Promise.all([
       supabase.rpc('admin_list_users'),
       supabase.from('professions').select('name, ref_code').eq('company', company).not('ref_code', 'is', null).order('name'),
-      supabase.from('shifts').select('name, ref_code').eq('company', company).not('ref_code', 'is', null).order('name'),
+      supabase.from('shifts').select('name, ref_code, schedule_key').eq('company', company).not('ref_code', 'is', null).order('ref_code'),
     ]);
     if (usersRes.error) showError('Erro ao carregar usuários: ' + usersRes.error.message);
     else setUsers((usersRes.data ?? []) as AdminUser[]);
     setProfessions((profRes.data ?? []) as AttributeOption[]);
-    setShifts((shiftRes.data ?? []) as AttributeOption[]);
+    setShifts((shiftRes.data ?? []).map((s) => ({ name: shiftLabel(s), ref_code: s.ref_code })) as AttributeOption[]);
     setLoading(false);
   }, [company]);
 

@@ -349,6 +349,11 @@ const ServiceOrderList: React.FC = () => {
 
       const group = entry.os;
       const isPercurso = !!group.is_percurso;
+      if (group.is_almoco) {
+        text += `Almoço\n${group.hora_inicio || '??'}-${group.hora_final || '??'}\n`;
+        if (idx < items.length - 1) text += `\n`;
+        return;
+      }
       if (isPercurso) {
         text += `Percurso${group.af ? ` (AF: ${group.af})` : ''}\n`;
       } else {

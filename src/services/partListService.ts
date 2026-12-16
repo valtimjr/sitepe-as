@@ -71,6 +71,7 @@ export const getVisitorServiceOrders = async (company: CompanyType): Promise<Ser
     servico_executado: item.servico_executado || '',
     parts: item.parts || [],
     is_percurso: item.is_percurso,
+    is_almoco: item.is_almoco,
     agregado: item.agregado,
     numero_agregado: item.numero_agregado
   }));

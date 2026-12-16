@@ -15,11 +15,12 @@ import {
   syncMonthlyApontamentoToSupabase,
   updateApontamento,
 } from '@/services/partListService';
-import { ALL_TURNS, ShiftTurn, generateMonthlyApontamentos } from '@/services/shiftService';
+import { MY_SCHEDULE, generateMonthlyApontamentos, resolverForTurnOption, turnOptionsForMonth } from '@/services/shiftService';
+import { useShiftAssignments } from '@/hooks/useShiftAssignments';
 import { MonthlyApontamento } from '@/types/supabase';
 import { dismissToast, showError, showLoading, showSuccess } from '@/utils/toast';
 import { lazyGenerateTimeTrackingPdf } from '@/utils/pdfExportUtils';
-import { DaySchedule, ShiftInfo, formatListText, getScheduleForDay, sortMonthApontamentos, summarizeMonth } from '@/lib/timesheet';
+import { DaySchedule, formatListText, getScheduleForDay, sortMonthApontamentos, summarizeMonth } from '@/lib/timesheet';
 
 const isEmpty = (a: Apontamento) => !a.entry_time && !a.exit_time && !a.status;
 
@@ -38,13 +39,13 @@ export const useTimesheet = (currentDate: Date) => {
   const [apontamentos, setApontamentos] = useState<Apontamento[]>([]);
   const [loadedMonth, setLoadedMonth] = useState<string | null>(null);
   const [savingDates, setSavingDates] = useState<Set<string>>(new Set());
-  const [userShift, setUserShift] = useState<ShiftInfo | null>(null);
+  const { ref: scheduleRef, shifts, rowAt, loading: isShiftLoading } = useShiftAssignments();
   const [autoFill, setAutoFillState] = useState(false);
   const [isSavingAutoFill, setIsSavingAutoFill] = useState(false);
-  const [selectedTurn, setSelectedTurn] = useState<ShiftTurn>(() => {
-    const saved = localStorage.getItem('selectedShiftTurn') as ShiftTurn | null;
-    return saved && ALL_TURNS.includes(saved) ? saved : ALL_TURNS[0];
-  });
+  const turnOptions = useMemo(() => turnOptionsForMonth(currentDate, shifts), [currentDate, shifts]);
+  const [savedTurn, setSelectedTurn] = useState<string>(() => localStorage.getItem('selectedShiftTurn') || MY_SCHEDULE);
+  const selectedTurn = turnOptions.some(o => o.value === savedTurn) ? savedTurn : MY_SCHEDULE;
+  const selectedTurnLabel = turnOptions.find(o => o.value === selectedTurn)?.label ?? '';
   const [isGenerating, setIsGenerating] = useState(false);
 
   const monthRef = useRef(monthYear);
@@ -83,29 +84,6 @@ export const useTimesheet = (currentDate: Date) => {
   useEffect(() => {
     setAutoFillState(!!profile?.auto_fill_timesheet);
   }, [profile?.auto_fill_timesheet]);
-
-  useEffect(() => {
-    if (!profile?.shift_code) {
-      setUserShift(null);
-      return;
-    }
-    let cancelled = false;
-    supabase
-      .from('shifts')
-      .select('id, name, ref_code, entry_time, exit_time')
-      .eq('ref_code', profile.shift_code)
-      .eq('company', company)
-      .maybeSingle()
-      .then(({ data, error }) => {
-        if (cancelled || error || !data) return;
-        setUserShift(data as ShiftInfo);
-        // A escala já vem com o turno do perfil
-        if (ALL_TURNS.includes(data.name as ShiftTurn)) setSelectedTurn(data.name as ShiftTurn);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [profile?.shift_code, company]);
 
   const byDate = useMemo(() => new Map(apontamentos.map(a => [a.date, a])), [apontamentos]);
   const getDay = useCallback((date: string) => byDate.get(date), [byDate]);
@@ -149,22 +127,25 @@ export const useTimesheet = (currentDate: Date) => {
     [userId, company, enqueue],
   );
 
-  const hasShift = !!profile?.shift_code;
+  const hasShift = !!profile?.shift_code || !!scheduleRef?.history.some(h => h.row);
+  /** Turno vigente hoje (compatível com o antigo `userShift`). */
+  const userShift = useMemo(() => rowAt(new Date()), [rowAt]);
 
-  /** Horário do turno do perfil para o dia; avisa e retorna null se não houver. */
+  /** Horário do turno vigente no dia (conforme o histórico); avisa e retorna null se não houver. */
   const getShiftScheduleFor = useCallback(
     (day: Date): DaySchedule | null => {
-      if (!hasShift) {
-        showError('Nenhum turno no seu perfil. Configure seu turno nas Configurações de Usuário.');
-        return null;
-      }
-      if (!userShift) {
+      if (isShiftLoading || !scheduleRef) {
         showError('Carregando informações do seu turno. Tente novamente em instantes.');
         return null;
       }
-      return getScheduleForDay(day, userShift);
+      const schedule = getScheduleForDay(day, scheduleRef);
+      if (!schedule.entry && !schedule.exit && !schedule.status) {
+        showError('Sem escala neste dia. Escolha sua escala ou peça ao administrador.');
+        return null;
+      }
+      return schedule;
     },
-    [hasShift, userShift],
+    [isShiftLoading, scheduleRef],
   );
 
   const fillFromShift = useCallback(
@@ -198,7 +179,7 @@ export const useTimesheet = (currentDate: Date) => {
     [userId],
   );
 
-  const changeTurn = useCallback((turn: ShiftTurn) => {
+  const changeTurn = useCallback((turn: string) => {
     setSelectedTurn(turn);
     localStorage.setItem('selectedShiftTurn', turn);
   }, []);
@@ -211,7 +192,11 @@ export const useTimesheet = (currentDate: Date) => {
     setIsGenerating(true);
     const toastId = showLoading('Gerando escala e sincronizando...');
     try {
-      const days = generateMonthlyApontamentos(currentDate, selectedTurn, userId);
+      const days = generateMonthlyApontamentos(currentDate, resolverForTurnOption(selectedTurn, scheduleRef, shifts));
+      if (days.length === 0) {
+        showError('Nenhum dia com escala neste mês para a opção escolhida.');
+        return;
+      }
       const existing = await enqueue(() => getLocalMonthlyApontamentoService(userId, monthYear, company));
       const monthly: MonthlyApontamento = {
         id: existing?.id || uuidv4(),
@@ -224,14 +209,14 @@ export const useTimesheet = (currentDate: Date) => {
       };
       await enqueue(() => syncMonthlyApontamentoToSupabase(monthly));
       if (monthRef.current === monthYear) setApontamentos(days);
-      showSuccess(`${days.length} dias da escala do ${selectedTurn} foram preenchidos.`);
+      showSuccess(`${days.length} dias preenchidos (${selectedTurnLabel}).`);
     } catch {
       showError('Erro ao gerar a escala de horários.');
     } finally {
       dismissToast(toastId);
       setIsGenerating(false);
     }
-  }, [userId, currentDate, selectedTurn, monthYear, company, enqueue]);
+  }, [userId, currentDate, selectedTurn, selectedTurnLabel, scheduleRef, shifts, monthYear, company, enqueue]);
 
   const clearMonth = useCallback(async () => {
     if (!userId) return;
@@ -297,6 +282,7 @@ export const useTimesheet = (currentDate: Date) => {
     isSavingAutoFill,
     setAutoFill,
     selectedTurn,
+    turnOptions,
     changeTurn,
     isGenerating,
     generateSchedule,

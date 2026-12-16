@@ -26,7 +26,7 @@ const HomeOsTodayCard: React.FC<HomeOsTodayCardProps> = ({ size = 'md', classNam
     return <Skeleton className={cn('w-full rounded-none', size === 'sm' ? 'h-36' : 'h-32', className)} data-testid="home-os-card-skeleton" />;
   }
 
-  const osCount = osList.filter(o => !o.is_percurso).length;
+  const osCount = osList.filter(o => !o.is_percurso && !o.is_almoco).length;
   const dateLabel = format(date, 'EEE dd/MM', { locale: ptBR });
   const summary = [
     { label: 'OS', value: dailyTimes.osMinutes, className: 'text-primary' },

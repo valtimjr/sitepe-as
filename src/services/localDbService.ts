@@ -36,6 +36,7 @@ export interface ServiceOrderItem {
   created_at?: Date;
   company?: CompanyType;
   is_percurso?: boolean;
+  is_almoco?: boolean;
   agregado?: boolean;
   numero_agregado?: string | null;
 }

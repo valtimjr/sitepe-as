@@ -26,6 +26,7 @@ import { mergeParts, type PickedPart } from '@/components/service-orders/mergePa
 import { useCompany } from '@/context/CompanyContext';
 import type { ServiceOrderData } from '@/types/supabase';
 import { cn } from '@/lib/utils';
+import OsLunchCard from '@/components/service-orders/OsLunchCard';
 
 interface OsDesktopCardProps {
   os: ServiceOrderData;
@@ -128,6 +129,20 @@ const OsDesktopCard: React.FC<OsDesktopCardProps> = ({
   const removing = removeIndex !== null ? parts[removeIndex] : null;
 
   const updateParts = (next: PickedPart[]) => onSave({ ...os, parts: next });
+
+  if (os.is_almoco) {
+    return (
+      <OsLunchCard
+        os={os}
+        variant="desktop"
+        isSelected={isSelected}
+        onSelectChange={onSelectChange}
+        highlighted={highlighted}
+        onEdit={onEdit}
+        onDelete={onDelete}
+      />
+    );
+  }
 
   return (
     <div

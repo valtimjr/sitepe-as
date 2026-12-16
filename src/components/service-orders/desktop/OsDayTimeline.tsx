@@ -3,6 +3,7 @@ import type { ServiceOrderData } from '@/types/supabase';
 import type { DailyTimesBreakdown } from '@/services/shiftService';
 import OsDayBar from '../OsDayBar';
 import { cn, formatDuration } from '@/lib/utils';
+import IdleBreakdown from '../IdleBreakdown';
 
 interface OsDayTimelineProps {
   osList: ServiceOrderData[];
@@ -17,7 +18,7 @@ const OsDayTimeline: React.FC<OsDayTimelineProps> = ({ osList, dailyTimes, isTod
   const summary = [
     { label: 'OS', value: dailyTimes.osMinutes, className: 'text-primary' },
     { label: 'Percurso', value: dailyTimes.percursoMinutes, className: 'text-red-600 dark:text-red-400' },
-    { label: 'Espera', value: dailyTimes.waitingMinutes, className: 'text-green-600 dark:text-green-400' },
+    { label: 'Hora parada', value: dailyTimes.idleMinutes, className: 'text-amber-600 dark:text-amber-400' },
     { label: 'Total', value: dailyTimes.totalMinutes, className: 'text-foreground' },
   ];
 
@@ -34,6 +35,8 @@ const OsDayTimeline: React.FC<OsDayTimelineProps> = ({ osList, dailyTimes, isTod
           ))}
         </div>
       </div>
+
+      <IdleBreakdown className="mt-1 justify-end" waitingMinutes={dailyTimes.waitingMinutes} lunchMinutes={dailyTimes.lunchMinutes} />
 
       <OsDayBar
         className="mt-3"

@@ -12,6 +12,7 @@ import { cn, formatDuration } from '@/lib/utils';
 import type { DailyTimesBreakdown } from '@/services/shiftService';
 import OsDayBar from './OsDayBar';
 import OsPageIcon from './OsPageIcon';
+import IdleBreakdown from './IdleBreakdown';
 
 interface ServiceOrderDayHeaderProps {
   selectedDate: Date;
@@ -63,7 +64,7 @@ const ServiceOrderDayHeader: React.FC<ServiceOrderDayHeaderProps> = ({
   const summary = [
     { label: 'OS', value: dailyTimes.osMinutes, className: 'text-blue-600 dark:text-blue-400' },
     { label: 'Percurso', value: dailyTimes.percursoMinutes, className: 'text-red-600 dark:text-red-400' },
-    { label: 'Espera', value: dailyTimes.waitingMinutes, className: 'text-green-600 dark:text-green-400' },
+    { label: 'Hora parada', value: dailyTimes.idleMinutes, className: 'text-amber-600 dark:text-amber-400' },
     { label: 'Total', value: dailyTimes.totalMinutes, className: 'text-slate-800 dark:text-slate-200' },
   ];
 
@@ -145,6 +146,9 @@ const ServiceOrderDayHeader: React.FC<ServiceOrderDayHeaderProps> = ({
             </span>
           ))}
         </div>
+      )}
+      {showSummary && dailyTimes.idleMinutes > 0 && (
+        <IdleBreakdown className="mt-0.5 justify-center" waitingMinutes={dailyTimes.waitingMinutes} lunchMinutes={dailyTimes.lunchMinutes} />
       )}
 
       <OsDayBar

@@ -46,7 +46,7 @@ export interface OsDayBarProps {
   className?: string;
 }
 
-/** A barra do dia: OS (azul), Percurso (vermelho), Espera (verde) e a hora atual. */
+/** A barra do dia: OS (azul), Percurso (vermelho), Almoço (âmbar), Espera (verde) e a hora atual. */
 const OsDayBar: React.FC<OsDayBarProps> = ({
   osList,
   dailyTimes,
@@ -115,7 +115,7 @@ const OsDayBar: React.FC<OsDayBarProps> = ({
         os: o,
         left,
         width: p(span[1]) - left,
-        label: `${o.is_percurso ? 'Percurso' : 'OS'} ${o.hora_inicio}–${o.hora_final}${o.af ? ` · AF ${o.af}` : ''}`,
+        label: `${o.is_almoco ? 'Almoço' : o.is_percurso ? 'Percurso' : 'OS'} ${o.hora_inicio}–${o.hora_final}${o.af && !o.is_almoco ? ` · AF ${o.af}` : ''}`,
       };
     });
     return [...waiting, ...os];
@@ -166,7 +166,7 @@ const OsDayBar: React.FC<OsDayBarProps> = ({
     const isOs = seg.kind === 'os';
     const visual = cn(
       isOs
-        ? cn('border-x border-background/60', seg.os.is_percurso ? 'bg-red-500' : 'bg-primary')
+        ? cn('border-x border-background/60', seg.os.is_almoco ? 'bg-amber-500' : seg.os.is_percurso ? 'bg-red-500' : 'bg-primary')
         : 'bg-green-500/25 border-x border-green-600/30',
       isOs && highlightedId === seg.os.id && 'ring-2 ring-offset-1 ring-primary',
     );
@@ -202,6 +202,7 @@ const OsDayBar: React.FC<OsDayBarProps> = ({
         aria-label={seg.label}
         data-testid={testId}
         data-os-id={isOs ? seg.os.id : undefined}
+        data-kind={isOs ? (seg.os.is_almoco ? 'almoco' : seg.os.is_percurso ? 'percurso' : 'os') : 'waiting'}
         data-start={isOs ? undefined : seg.start}
         data-end={isOs ? undefined : seg.end}
       >

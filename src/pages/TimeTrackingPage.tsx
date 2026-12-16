@@ -27,7 +27,6 @@ import {
 import { useCompany } from '@/context/CompanyContext';
 import { useIsCompact } from '@/hooks/use-compact';
 import { Timesheet, useTimesheet } from '@/hooks/useTimesheet';
-import { ALL_TURNS, ShiftTurn } from '@/services/shiftService';
 import { STATUS_MAP, StatusKey, calculateMinutes, formatDuration, getStatusDescription, getStatusKey } from '@/lib/timesheet';
 import { cn } from '@/lib/utils';
 import MobileTimesheet from '@/components/timesheet/MobileTimesheet';
@@ -119,13 +118,13 @@ const DesktopTimesheet: React.FC<DesktopProps> = ({ currentDate, onMonthChange, 
           <CardContent className="flex flex-col sm:flex-row gap-4 items-end">
             <div className="flex-1 w-full">
               <Label htmlFor="shift-turn">Selecione seu Turno</Label>
-              <Select value={t.selectedTurn} onValueChange={v => t.changeTurn(v as ShiftTurn)} disabled={t.isGenerating}>
+              <Select value={t.selectedTurn} onValueChange={t.changeTurn} disabled={t.isGenerating}>
                 <SelectTrigger id="shift-turn" className="w-full">
                   <SelectValue placeholder="Selecione o Turno" />
                 </SelectTrigger>
                 <SelectContent>
-                  {ALL_TURNS.map(turn => (
-                    <SelectItem key={turn} value={turn}>{turn}</SelectItem>
+                  {t.turnOptions.map(o => (
+                    <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>
                   ))}
                 </SelectContent>
               </Select>

@@ -11,11 +11,13 @@ test.describe('Funcionalidade Aguardando Serviço', () => {
     // Faixas de espera na lista e na linha do tempo
     await expect(page.getByTestId('os-waiting-row').first()).toContainText('Aguardando Serviço');
     await expect(page.getByTestId('os-timeline-waiting').first()).toBeVisible();
-    await expect(page.getByTestId('os-day-summary')).toContainText('Espera');
+    // Resumo: Hora parada com as subcategorias Aguardando serviço e Almoço
+    await expect(page.getByTestId('os-day-summary')).toContainText('Hora parada');
+    await expect(page.getByTestId('os-idle-breakdown').first()).toContainText('Aguardando serviço');
 
     // Popover de gráficos
     await page.locator('button.text-blue-600').first().click();
     await expect(page.getByRole('heading', { name: 'Desempenho Diário' })).toBeVisible();
-    await expect(page.getByText('Aguardando', { exact: true })).toBeVisible();
+    await expect(page.getByTitle('Aguardando serviço · Almoço')).toBeVisible();
   });
 });

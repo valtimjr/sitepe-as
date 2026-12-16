@@ -473,13 +473,16 @@ export const generateServiceOrderPdf = (groupedServiceOrders: any[], title: stri
   let osMinutes = 0;
   let percursoMinutes = 0;
   let waitingMinutes = 0;
+  let lunchMinutes = 0;
 
   const dateUserGroups = new Map<string, { date: Date; shift: any; items: any[] }>();
 
   groupedServiceOrders.forEach(os => {
     if (os.hora_inicio && os.hora_final) {
       const duration = pdfCalculateDuration(os.hora_inicio, os.hora_final);
-      if (os.is_percurso) {
+      if (os.is_almoco) {
+        lunchMinutes += duration;
+      } else if (os.is_percurso) {
         percursoMinutes += duration;
       } else {
         osMinutes += duration;
@@ -508,7 +511,7 @@ export const generateServiceOrderPdf = (groupedServiceOrders: any[], title: stri
     waitingMinutes += breakdown.waitingMinutes;
   });
 
-  const totalMinutes = osMinutes + percursoMinutes + waitingMinutes;
+  const totalMinutes = osMinutes + percursoMinutes + waitingMinutes + lunchMinutes;
 
   doc.setFontSize(18);
   doc.text(title, 14, 22);
@@ -519,7 +522,9 @@ export const generateServiceOrderPdf = (groupedServiceOrders: any[], title: stri
     body: [
       ["Horas em OS", pdfFormatDuration(osMinutes)],
       ["Horas de Percurso", pdfFormatDuration(percursoMinutes)],
-      ["Aguardando Serviço", pdfFormatDuration(waitingMinutes)],
+      ["Hora parada", pdfFormatDuration(waitingMinutes + lunchMinutes)],
+      ["   Aguardando Serviço", pdfFormatDuration(waitingMinutes)],
+      ["   Almoço", pdfFormatDuration(lunchMinutes)],
       ["Total Geral", pdfFormatDuration(totalMinutes)]
     ],
     startY: 28,
@@ -532,10 +537,10 @@ export const generateServiceOrderPdf = (groupedServiceOrders: any[], title: stri
       1: { cellWidth: 30, halign: 'right', fontStyle: 'bold' }
     },
     didParseCell: (data: any) => {
-      if (data.section === 'body' && data.row.index === 2) {
-        data.cell.styles.textColor = [22, 163, 74];
-        data.cell.styles.fontStyle = 'bold';
-      }
+      if (data.section !== 'body') return;
+      const colors: Record<number, number[]> = { 2: [217, 119, 6], 3: [22, 163, 74], 4: [217, 119, 6] };
+      if (colors[data.row.index]) data.cell.styles.textColor = colors[data.row.index];
+      if (data.row.index === 3 || data.row.index === 4) data.cell.styles.fontStyle = 'normal';
     }
   });
 
@@ -546,6 +551,15 @@ export const generateServiceOrderPdf = (groupedServiceOrders: any[], title: stri
 
   groupedServiceOrders.forEach(group => {
     const isPercurso = !!group.is_percurso;
+    if (group.is_almoco) {
+      const lunchStyles = { fillColor: [255, 251, 235], textColor: [180, 83, 9], fontStyle: 'bold' };
+      tableRows.push([
+        { content: `[ALMOÇO]\nHorário: ${group.hora_inicio || '??'} - ${group.hora_final || '??'}`, styles: { valign: 'top', ...lunchStyles } },
+        { content: 'Intervalo de almoço', styles: lunchStyles },
+        { content: '', styles: lunchStyles },
+      ]);
+      return;
+    }
     
     // Create the content for the first column
     let detailsContent = isPercurso

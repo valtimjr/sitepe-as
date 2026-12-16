@@ -7,7 +7,7 @@ import { Label } from '@/components/ui/label';
 import { getAfsFromService, Af } from '@/services/partListService';
 import AfSearchInput from './AfSearchInput';
 import { showError } from '@/utils/toast';
-import { Save, XCircle, Truck, Check, X } from 'lucide-react';
+import { Save, XCircle, Truck, Check, X, UtensilsCrossed } from 'lucide-react';
 import { Textarea } from '@/components/ui/textarea';
 import { ServiceOrderData } from '@/types/supabase';
 import { v4 as uuidv4 } from 'uuid';
@@ -16,11 +16,12 @@ import { cn } from '@/lib/utils';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Switch } from '@/components/ui/switch';
 import { useSession } from '@/components/SessionContextProvider';
-import { supabase } from '@/integrations/supabase/client';
-import { validateTimesAgainstShift } from '@/services/shiftService';
+import { plannedLunchMinutes, validateTimesAgainstShift } from '@/services/shiftService';
+import { useShiftAssignments } from '@/hooks/useShiftAssignments';
+import { formatLunch, lunchExcess, lunchUsedMinutes, spanMinutes, suggestLunchEnd } from '@/domain/schedule';
 import { useIsCompact } from '@/hooks/use-compact';
 import { useKeyboardOpen } from '@/hooks/useKeyboardOpen';
-import OsTypeToggle from '@/components/service-orders/OsTypeToggle';
+import OsTypeToggle, { type OsKind } from '@/components/service-orders/OsTypeToggle';
 import OsPartsSection, { partsReducer } from '@/components/service-orders/OsPartsSection';
 import OsPanelParts from '@/components/service-orders/desktop/OsPanelParts';
 import {
@@ -82,6 +83,16 @@ const focusField = (el: HTMLElement | null) => {
   target?.focus({ preventScroll: true });
 };
 
+/** Dica do almoço: sugestão do Fim e quanto falta do previsto no dia. */
+const LunchHint: React.FC<{ suggested: boolean; planned: number; used: number }> = ({ suggested, planned, used }) => (
+  <p className="text-xs text-muted-foreground" id="lunch-suggested" data-testid="lunch-hint">
+    {suggested && <span className="font-semibold text-amber-600 dark:text-amber-400">Sugerido — confira. </span>}
+    {planned > 0
+      ? <>Previsto <span className="tabular-nums">{formatLunch(planned)}</span>{used > 0 && <> · já usado <span className="tabular-nums">{formatLunch(used)}</span></>}</>
+      : 'Sem escala neste dia: informe o início e o fim.'}
+  </p>
+);
+
 const SectionTitle: React.FC<{ children: React.ReactNode }> = ({ children }) => (
   <h3 className="text-xs font-bold uppercase tracking-wide text-muted-foreground">{children}</h3>
 );
@@ -104,27 +115,7 @@ const ServiceOrderForm: React.FC<ServiceOrderFormProps> = ({
   const { company } = useCompany();
   const { profile } = useSession();
   
-  const [userShift, setUserShift] = useState<any>(null);
-
-  useEffect(() => {
-    const fetchUserShift = async () => {
-      if (!profile?.shift_code || !company) return;
-      try {
-        const { data, error } = await supabase
-          .from('shifts')
-          .select('id, name, ref_code, entry_time, exit_time')
-          .eq('ref_code', profile.shift_code)
-          .eq('company', company)
-          .maybeSingle();
-        if (!error && data) {
-          setUserShift(data);
-        }
-      } catch (err) {
-        console.error('Error fetching user shift in ServiceOrderForm:', err);
-      }
-    };
-    fetchUserShift();
-  }, [profile?.shift_code, company]);
+  const { ref: scheduleRef } = useShiftAssignments();
 
   const [isConfirmDialogOpen, setIsConfirmDialogOpen] = useState(false);
   const [validationInfo, setValidationInfo] = useState<{ shiftRangeStr: string; offTime: string } | null>(null);
@@ -135,7 +126,13 @@ const ServiceOrderForm: React.FC<ServiceOrderFormProps> = ({
   const [horaFinal, setHoraFinal] = useState('');
   const [servicoExecutado, setServicoExecutado] = useState('');
   const [parts, dispatchParts] = useReducer(partsReducer, []);
-  const [isPercurso, setIsPercurso] = useState(false);
+  const [kind, setKind] = useState<OsKind>('os');
+  const isPercurso = kind === 'percurso';
+  const isAlmoco = kind === 'almoco';
+  /** Percurso e Almoço não têm OS, serviço, peças nem agregado. */
+  const isSimple = kind !== 'os';
+  const [suggestedEnd, setSuggestedEnd] = useState<string | null>(null);
+  const [lunchConfirm, setLunchConfirm] = useState<{ total: number; planned: number } | null>(null);
   const [isAgregado, setIsAgregado] = useState(false);
   const [numeroAgregado, setNumeroAgregado] = useState('');
   const [agregadoError, setAgregadoError] = useState(false);
@@ -165,11 +162,11 @@ const ServiceOrderForm: React.FC<ServiceOrderFormProps> = ({
       setHoraFinal(initialData.hora_final || '');
       setServicoExecutado(initialData.servico_executado || '');
       dispatchParts({ type: 'reset', parts: initialData.parts || [] });
-      setIsPercurso(!!initialData.is_percurso);
-      setIsAgregado(!initialData.is_percurso && !!initialData.agregado);
-      setNumeroAgregado(!initialData.is_percurso ? (initialData.numero_agregado || '') : '');
+      setKind(initialData.is_almoco ? 'almoco' : initialData.is_percurso ? 'percurso' : 'os');
+      setIsAgregado(!initialData.is_percurso && !initialData.is_almoco && !!initialData.agregado);
+      setNumeroAgregado(!initialData.is_percurso && !initialData.is_almoco ? (initialData.numero_agregado || '') : '');
     } else {
-      setIsPercurso(false);
+      setKind('os');
       setIsAgregado(false);
       setNumeroAgregado('');
       if (initialStartTime) setHoraInicio(initialStartTime);
@@ -187,30 +184,55 @@ const ServiceOrderForm: React.FC<ServiceOrderFormProps> = ({
   }, [isPanel]);
 
   useEffect(() => {
-    if (isPercurso) {
+    if (isSimple) {
       setIsAgregado(false);
       setNumeroAgregado('');
       setAgregadoError(false);
     }
-  }, [isPercurso]);
+  }, [isSimple]);
+
+  // Almoço: previsto na escala do dia e o que já foi usado (sem o item em edição)
+  const plannedLunch = useMemo(() => plannedLunchMinutes(selectedDate, scheduleRef), [selectedDate, scheduleRef]);
+  const usedLunch = useMemo(() => lunchUsedMinutes(existingOsList ?? [], initialData?.id), [existingOsList, initialData?.id]);
+
+  /** Sugere o Fim do almoço (sem salvar) quando o Fim está vazio ou ainda é a sugestão anterior. */
+  const suggestEnd = (start: string, currentEnd: string) => {
+    if (currentEnd && currentEnd !== suggestedEnd) return;
+    const s = suggestLunchEnd(start, plannedLunch, usedLunch);
+    if (!s) return;
+    setHoraFinal(s);
+    setSuggestedEnd(s);
+  };
+
+  const handleStartChange = (value: string) => {
+    setHoraInicio(value);
+    if (isAlmoco) suggestEnd(value, horaFinal);
+  };
+
+  const handleKindChange = (next: OsKind) => {
+    setKind(next);
+    if (next === 'almoco' && horaInicio) suggestEnd(horaInicio, horaFinal);
+  };
+
+  const isEndSuggested = isAlmoco && !!suggestedEnd && horaFinal === suggestedEnd;
 
   // Alterações não salvas: compara com o estado inicial
   const initialSnapshot = useMemo(() => {
-    const p = !!initialData?.is_percurso;
+    const p = !!initialData?.is_percurso || !!initialData?.is_almoco;
     return JSON.stringify([
+      initialData?.is_almoco ? 'almoco' : initialData?.is_percurso ? 'percurso' : 'os',
       initialData?.af || '',
       initialData?.os || '',
       initialData ? initialData.hora_inicio || '' : initialStartTime || '',
       initialData ? initialData.hora_final || '' : initialEndTime || '',
       initialData?.servico_executado || '',
       initialData?.parts || [],
-      p,
       !p && !!initialData?.agregado,
       !p ? initialData?.numero_agregado || '' : '',
     ]);
   }, [initialData, initialStartTime, initialEndTime]);
   const currentSnapshot = JSON.stringify([
-    af, os, horaInicio, horaFinal, servicoExecutado, parts, isPercurso, isAgregado, numeroAgregado,
+    kind, af, os, horaInicio, horaFinal, servicoExecutado, parts, isAgregado, numeroAgregado,
   ]);
   const isDirty = currentSnapshot !== initialSnapshot;
   useEffect(() => {
@@ -223,7 +245,7 @@ const ServiceOrderForm: React.FC<ServiceOrderFormProps> = ({
     if (!el || !isCompact) return;
     el.style.height = 'auto';
     el.style.height = `${el.scrollHeight}px`;
-  }, [servicoExecutado, isCompact, isPercurso]);
+  }, [servicoExecutado, isCompact, isSimple]);
 
   const checkTimeOverlap = (
     horaInicioA: string,
@@ -260,15 +282,16 @@ const ServiceOrderForm: React.FC<ServiceOrderFormProps> = ({
     return {
       id: initialData?.id || uuidv4(),
       cracha: crachaToSave,
-      af: af || "",
-      os: isPercurso ? "" : os,
+      af: isAlmoco ? "" : af || "",
+      os: isSimple ? "" : os,
       hora_inicio: horaInicio,
       hora_final: horaFinal,
-      servico_executado: isPercurso ? "Percurso" : servicoExecutado,
-      parts: isPercurso ? [] : parts,
+      servico_executado: isAlmoco ? "Almoço" : isPercurso ? "Percurso" : servicoExecutado,
+      parts: isSimple ? [] : parts,
       is_percurso: isPercurso,
-      agregado: !isPercurso && isAgregado,
-      numero_agregado: (!isPercurso && isAgregado) ? numeroAgregado.trim() : null
+      ...(isAlmoco ? { is_almoco: true } : {}),
+      agregado: !isSimple && isAgregado,
+      numero_agregado: (!isSimple && isAgregado) ? numeroAgregado.trim() : null
     };
   };
 
@@ -277,35 +300,63 @@ const ServiceOrderForm: React.FC<ServiceOrderFormProps> = ({
     onSave(buildServiceOrderObject());
   };
 
+  /** Validação do turno e salvamento (depois das outras checagens). */
+  const validateShiftAndSave = () => {
+    if (horaInicio || horaFinal) {
+      // Usando a data operacional (selectedDate) e o turno vigente nela (histórico)
+      const validation = validateTimesAgainstShift(horaInicio, horaFinal, selectedDate, scheduleRef);
+      if (!validation.isValid) {
+        setValidationInfo({
+          shiftRangeStr: validation.shiftRangeStr || 'Folga',
+          offTime: validation.offTime || ''
+        });
+        setIsConfirmDialogOpen(true);
+        return;
+      }
+    }
+    onSave(buildServiceOrderObject());
+  };
+
+  const handleConfirmLunch = () => {
+    setLunchConfirm(null);
+    validateShiftAndSave();
+  };
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
 
     // 1. Validar campos obrigatórios e compatibilidade com Agregado
-    if (isPercurso && isAgregado) {
-      showError('OS de percurso não pode possuir agregado.');
+    if (isSimple && isAgregado) {
+      showError('Percurso e almoço não podem possuir agregado.');
       return;
     }
 
-    if (!isPercurso && isAgregado && !numeroAgregado.trim()) {
+    if (!isSimple && isAgregado && !numeroAgregado.trim()) {
       setAgregadoError(true);
       showError('Informe o Nº Agregado para continuar.');
       focusField(agregadoInputRef.current);
       return;
     }
 
-    if (!isPercurso && !af) {
+    if (!isSimple && !af) {
       showError('O número do AF é obrigatório.');
       focusField(afFieldRef.current);
       return;
     }
 
-    if (!isPercurso && parts.some(p => !(p.quantidade > 0))) {
+    if (!isSimple && parts.some(p => !(p.quantidade > 0))) {
       setPartsError(true);
       showError('Informe a quantidade de todas as peças.');
       focusField(partsRef.current);
       return;
     }
     setPartsError(false);
+
+    if (isAlmoco && (!TIME_REGEX.test(horaInicio) || !TIME_REGEX.test(horaFinal))) {
+      showError('Informe o início e o fim do almoço.');
+      focusField(!TIME_REGEX.test(horaInicio) ? horaInicioRef.current : horaFinalRef.current);
+      return;
+    }
 
     // 2. Validar formato das horas
     if (horaInicio && !TIME_REGEX.test(horaInicio)) {
@@ -332,23 +383,17 @@ const ServiceOrderForm: React.FC<ServiceOrderFormProps> = ({
       }
     }
 
-    // 4. Validar horário do turno
-    // Se o usuário não informou horário de início nem término, não há o que validar contra o turno.
-    if (horaInicio || horaFinal) {
-      // Usando a data operacional (selectedDate) para verificar folgas e turnos rotativos
-      const validation = validateTimesAgainstShift(horaInicio, horaFinal, selectedDate, userShift);
-      if (!validation.isValid) {
-        setValidationInfo({
-          shiftRangeStr: validation.shiftRangeStr || 'Folga',
-          offTime: validation.offTime || ''
-        });
-        setIsConfirmDialogOpen(true);
+    // 4. Almoço acima do previsto no dia
+    if (isAlmoco) {
+      const { total, exceeds } = lunchExcess(plannedLunch, usedLunch, spanMinutes(horaInicio, horaFinal));
+      if (exceeds) {
+        setLunchConfirm({ total, planned: plannedLunch });
         return;
       }
     }
 
-    // 5. Caso esteja tudo correto, prosseguir com o salvamento direto
-    onSave(buildServiceOrderObject());
+    // 5. Validar horário do turno e salvar
+    validateShiftAndSave();
   };
 
   /** Enter num campo (celular) vai para o próximo campo em vez de enviar o formulário. */
@@ -384,7 +429,7 @@ const ServiceOrderForm: React.FC<ServiceOrderFormProps> = ({
         <XCircle className="h-4 w-4 mr-2" /> Cancelar
       </Button>
       <Button type="submit" className={cn("flex-1", isCompact && "h-12 text-base")}>
-        <Save className="h-4 w-4 mr-2" /> Salvar OS
+        <Save className="h-4 w-4 mr-2" /> {isAlmoco ? 'Salvar almoço' : 'Salvar OS'}
       </Button>
     </div>
   );
@@ -392,8 +437,8 @@ const ServiceOrderForm: React.FC<ServiceOrderFormProps> = ({
   const compactForm = (
     <form onSubmit={handleSubmit} onKeyDown={handleEnterNext} className="space-y-6" noValidate>
       <div className="space-y-3">
-        <OsTypeToggle isPercurso={isPercurso} onChange={setIsPercurso} />
-        {!isPercurso && (
+        <OsTypeToggle value={kind} onChange={handleKindChange} />
+        {!isSimple && (
           <div className="rounded-lg border px-3 bg-blue-50/40 dark:bg-blue-950/10 border-blue-100 dark:border-blue-900/30">
             <div className="flex items-center justify-between min-h-12">
               <Label htmlFor="is-agregado" className="flex items-center gap-2 text-base font-medium cursor-pointer">
@@ -441,11 +486,12 @@ const ServiceOrderForm: React.FC<ServiceOrderFormProps> = ({
         )}
       </div>
 
+      {!isAlmoco && (
       <section className="space-y-3">
         <SectionTitle>Identificação</SectionTitle>
         <div ref={afFieldRef} className="space-y-1.5">
           <Label htmlFor="af-input">
-            AF {!isPercurso && <span className="text-destructive">*</span>}
+            AF {!isSimple && <span className="text-destructive">*</span>}
           </Label>
           <AfSearchInput
             value={af}
@@ -455,7 +501,7 @@ const ServiceOrderForm: React.FC<ServiceOrderFormProps> = ({
             inputProps={{ className: 'h-11 text-base', enterKeyHint: 'next' }}
           />
         </div>
-        {!isPercurso && (
+        {!isSimple && (
           <div className="space-y-1.5">
             <Label htmlFor="os-number">Nº OS</Label>
             <Input
@@ -471,9 +517,10 @@ const ServiceOrderForm: React.FC<ServiceOrderFormProps> = ({
           </div>
         )}
       </section>
+      )}
 
       <section className="space-y-3">
-        <SectionTitle>Horário</SectionTitle>
+        <SectionTitle>{isAlmoco ? 'Almoço' : 'Horário'}</SectionTitle>
         <div className="flex items-end gap-2">
           <div className="flex-1 min-w-0 space-y-1.5">
             <Label htmlFor="hora-inicio">Início</Label>
@@ -482,7 +529,7 @@ const ServiceOrderForm: React.FC<ServiceOrderFormProps> = ({
               ref={horaInicioRef}
               type="time"
               value={horaInicio}
-              onChange={e => setHoraInicio(e.target.value)}
+              onChange={e => handleStartChange(e.target.value)}
               className="h-11 text-base"
             />
           </div>
@@ -495,7 +542,8 @@ const ServiceOrderForm: React.FC<ServiceOrderFormProps> = ({
               type="time"
               value={horaFinal}
               onChange={e => setHoraFinal(e.target.value)}
-              className="h-11 text-base"
+              aria-describedby={isEndSuggested ? 'lunch-suggested' : undefined}
+              className={cn("h-11 text-base", isEndSuggested && "border-dashed border-amber-500 bg-amber-50/40 dark:bg-amber-950/10")}
             />
           </div>
           <div
@@ -506,9 +554,10 @@ const ServiceOrderForm: React.FC<ServiceOrderFormProps> = ({
             {duration || '—'}
           </div>
         </div>
+        {isAlmoco && <LunchHint suggested={isEndSuggested} planned={plannedLunch} used={usedLunch} />}
       </section>
 
-      {!isPercurso && (
+      {!isSimple && (
         <>
           <section className="space-y-3">
             <SectionTitle>
@@ -546,7 +595,7 @@ const ServiceOrderForm: React.FC<ServiceOrderFormProps> = ({
     if ((e.target as HTMLElement).tagName === 'INPUT') e.preventDefault();
   };
 
-  const panelSubtitle = af ? `AF ${af}${!isPercurso && os ? ` · OS ${os}` : ''}` : 'Preencha os dados abaixo';
+  const panelSubtitle = isAlmoco ? 'Intervalo de almoço' : af ? `AF ${af}${!isSimple && os ? ` · OS ${os}` : ''}` : 'Preencha os dados abaixo';
 
   const panelForm = (
     <form
@@ -560,7 +609,7 @@ const ServiceOrderForm: React.FC<ServiceOrderFormProps> = ({
       <div className="flex items-start gap-2 border-b px-4 py-3">
         <div className="min-w-0 flex-1">
           <h2 className="font-heading text-base font-extrabold text-primary">
-            {initialData ? 'Editar Ordem de Serviço' : 'Nova Ordem de Serviço'}
+            {isAlmoco ? (initialData ? 'Editar almoço' : 'Novo almoço') : initialData ? 'Editar Ordem de Serviço' : 'Nova Ordem de Serviço'}
           </h2>
           <p className="truncate text-xs text-muted-foreground" data-testid="os-panel-subtitle">{panelSubtitle}</p>
         </div>
@@ -577,12 +626,13 @@ const ServiceOrderForm: React.FC<ServiceOrderFormProps> = ({
       </div>
 
       <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-4">
-        <OsTypeToggle isPercurso={isPercurso} onChange={setIsPercurso} />
+        <OsTypeToggle value={kind} onChange={handleKindChange} />
 
-        <div className={cn("grid gap-3", !isPercurso && "grid-cols-2")}>
+        {!isAlmoco && (
+        <div className={cn("grid gap-3", !isSimple && "grid-cols-2")}>
           <div ref={afFieldRef} className="min-w-0 space-y-1">
             <Label htmlFor="af-input" className="section-label">
-              AF {!isPercurso && <span className="text-destructive">*</span>}
+              AF {!isSimple && <span className="text-destructive">*</span>}
             </Label>
             <AfSearchInput
               value={af}
@@ -592,7 +642,7 @@ const ServiceOrderForm: React.FC<ServiceOrderFormProps> = ({
               inputProps={{ className: 'h-9 rounded-none', placeholder: 'Digite o número do AF...' }}
             />
           </div>
-          {!isPercurso && (
+          {!isSimple && (
             <div className="min-w-0 space-y-1">
               <Label htmlFor="os-number" className="section-label">Nº OS</Label>
               <Input
@@ -606,6 +656,7 @@ const ServiceOrderForm: React.FC<ServiceOrderFormProps> = ({
             </div>
           )}
         </div>
+        )}
 
         <div className="grid grid-cols-2 gap-3">
           <div className="min-w-0 space-y-1">
@@ -615,7 +666,7 @@ const ServiceOrderForm: React.FC<ServiceOrderFormProps> = ({
               ref={horaInicioRef}
               type="time"
               value={horaInicio}
-              onChange={e => setHoraInicio(e.target.value)}
+              onChange={e => handleStartChange(e.target.value)}
               className="h-9 rounded-none"
             />
           </div>
@@ -636,15 +687,17 @@ const ServiceOrderForm: React.FC<ServiceOrderFormProps> = ({
               type="time"
               value={horaFinal}
               onChange={e => setHoraFinal(e.target.value)}
-              className="h-9 rounded-none"
+              aria-describedby={isEndSuggested ? 'lunch-suggested' : undefined}
+              className={cn("h-9 rounded-none", isEndSuggested && "border-dashed border-amber-500 bg-amber-50/40 dark:bg-amber-950/10")}
             />
           </div>
         </div>
         <p className="-mt-2 text-xs text-muted-foreground">
           Duração: <span className="font-semibold tabular-nums text-foreground" data-testid="os-duration">{duration || '—'}</span>
         </p>
+        {isAlmoco && <LunchHint suggested={isEndSuggested} planned={plannedLunch} used={usedLunch} />}
 
-        {!isPercurso && (
+        {!isSimple && (
           <>
             <div className="border bg-primary/5 px-3 py-2">
               <div className="flex items-center gap-2">
@@ -756,6 +809,35 @@ const ServiceOrderForm: React.FC<ServiceOrderFormProps> = ({
           </AlertDialogCancel>
           <AlertDialogAction asChild>
             <Button variant="destructive" onClick={handleConfirmSave}>
+              Salvar mesmo assim
+            </Button>
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+
+    <AlertDialog open={!!lunchConfirm} onOpenChange={open => !open && setLunchConfirm(null)}>
+      <AlertDialogContent className="max-w-md rounded-none">
+        <AlertDialogHeader>
+          <AlertDialogTitle className="flex items-center gap-2 text-amber-600 dark:text-amber-400">
+            <UtensilsCrossed className="h-5 w-5" /> Almoço acima do previsto
+          </AlertDialogTitle>
+          <AlertDialogDescription className="space-y-4 pt-2 text-foreground">
+            <span className="block">
+              Almoço acima do previsto ({formatLunch(lunchConfirm?.planned ?? 0)}). Total no dia:{' '}
+              <span className="font-semibold tabular-nums" data-testid="lunch-total">{formatLunch(lunchConfirm?.total ?? 0)}</span>.
+            </span>
+            <span className="block font-semibold text-sm">Salvar mesmo assim?</span>
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter className="flex gap-2 sm:gap-0 sm:flex-row justify-end">
+          <AlertDialogCancel asChild>
+            <Button variant="outline" className="mt-0 rounded-none" onClick={() => setLunchConfirm(null)}>
+              Cancelar
+            </Button>
+          </AlertDialogCancel>
+          <AlertDialogAction asChild>
+            <Button className="rounded-none bg-amber-500 text-white hover:bg-amber-600" onClick={handleConfirmLunch}>
               Salvar mesmo assim
             </Button>
           </AlertDialogAction>

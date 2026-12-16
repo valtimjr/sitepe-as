@@ -1,5 +1,6 @@
 import { format, parseISO, startOfMonth, endOfMonth, eachDayOfInterval } from 'date-fns';
-import { calculateDailyTimesAndGaps, resolveShiftScheduleInfo } from './shiftService';
+import { calculateDailyTimesAndGaps, resolveShiftScheduleInfo, shiftLabel } from './shiftService';
+import { buildScheduleRef, type AssignmentRow } from '@/hooks/useShiftAssignments';
 import { calculateDuration, formatDuration } from '@/lib/utils';
 
 export interface RawSnapshotFilter {
@@ -23,6 +24,8 @@ export interface RawSnapshot {
   };
   profiles: any[];
   shifts: any[];
+  /** Histórico de escalas (`shift_assignments`) dos usuários. */
+  shiftAssignments?: AssignmentRow[];
   dailyServiceOrders: any[];
   professions: any[];
   afs: any[];
@@ -50,6 +53,9 @@ export interface DaySnapshot {
     osMinutes: number;
     percursoMinutes: number;
     aguardandoMinutes: number;
+    lunchMinutes: number;
+    /** Hora parada = Aguardando + Almoço. */
+    idleMinutes: number;
     totalMinutes: number;
   };
 }
@@ -75,6 +81,8 @@ export interface ProcessedSnapshot {
     osMinutes: number;
     percursoMinutes: number;
     aguardandoMinutes: number;
+    lunchMinutes: number;
+    idleMinutes: number;
     totalMinutes: number;
     totalOsCount: number;
     pendingOsCount: number;
@@ -85,6 +93,7 @@ export interface ProcessedSnapshot {
     time: string;
     is_percurso?: boolean;
     is_waiting?: boolean;
+    is_lunch?: boolean;
   }>;
   monthlyChartSlices: Array<{
     date: string; // YYYY-MM-DD
@@ -92,6 +101,7 @@ export interface ProcessedSnapshot {
     minutes: number;
     percursoMinutes: number;
     waitingMinutes: number;
+    lunchMinutes: number;
   }>;
   flatOSList: any[];
 }
@@ -212,12 +222,27 @@ export function processSnapshot(rawSnapshot: RawSnapshot): ProcessedSnapshot {
   const employeesSnapshots: EmployeeSnapshot[] = [];
   const flatOSList: any[] = [];
   let totalDailyWaitingMinutes = 0;
+  let totalDailyLunchMinutes = 0;
+
+  const shiftRows = rawSnapshot.shifts || [];
+  const assignmentsByUser = new Map<string, AssignmentRow[]>();
+  (rawSnapshot.shiftAssignments || []).forEach(a => {
+    const list = assignmentsByUser.get(a.user_id) || [];
+    list.push(a);
+    assignmentsByUser.set(a.user_id, list);
+  });
 
   for (const profile of filteredProfiles) {
     const badge = profile.badge || '';
     const nome = `${profile.first_name || ''} ${profile.last_name || ''}`.trim();
     const userDisplayName = `${badge ? badge + ' - ' : ''}${nome || 'Desconhecido'}`;
-    const userShiftObj = indexes.shiftByRefCode.get(profile.shift_code) || profile.shift_code;
+    const currentShiftRow = indexes.shiftByRefCode.get(profile.shift_code) || null;
+    // Escala com histórico: cada dia usa a escala vigente naquela data
+    const scheduleRef = buildScheduleRef(
+      [...(assignmentsByUser.get(profile.id) || [])].sort((a, b) => a.valid_from.localeCompare(b.valid_from)),
+      shiftRows,
+      profile.shift_code,
+    );
 
     const daysSnapshots: DaySnapshot[] = [];
 
@@ -257,12 +282,12 @@ export function processSnapshot(rawSnapshot: RawSnapshot): ProcessedSnapshot {
       }
 
       // Resolver informações do turno para este dia
-      const shiftInfo = resolveShiftScheduleInfo(dayObj, userShiftObj);
+      const shiftInfo = resolveShiftScheduleInfo(dayObj, scheduleRef);
 
       // Calcular tempos e lacunas de "Aguardando Serviço"
-      const breakdown = calculateDailyTimesAndGaps(filteredDayOsList, dayObj, userShiftObj);
+      const breakdown = calculateDailyTimesAndGaps(filteredDayOsList, dayObj, scheduleRef);
 
-      const serviceOrders = filteredDayOsList.filter(os => !os.is_percurso);
+      const serviceOrders = filteredDayOsList.filter(os => !os.is_percurso && !os.is_almoco);
       const percurso = filteredDayOsList.filter(os => !!os.is_percurso);
 
       const waitingIntervals = breakdown.waitingIntervals.map(i => ({
@@ -274,6 +299,7 @@ export function processSnapshot(rawSnapshot: RawSnapshot): ProcessedSnapshot {
 
       if (isPrimaryDay(dateStr)) {
         totalDailyWaitingMinutes += breakdown.waitingMinutes;
+        totalDailyLunchMinutes += breakdown.lunchMinutes;
       }
 
       daysSnapshots.push({
@@ -293,6 +319,8 @@ export function processSnapshot(rawSnapshot: RawSnapshot): ProcessedSnapshot {
           osMinutes: breakdown.osMinutes,
           percursoMinutes: breakdown.percursoMinutes,
           aguardandoMinutes: breakdown.waitingMinutes,
+          lunchMinutes: breakdown.lunchMinutes,
+          idleMinutes: breakdown.idleMinutes,
           totalMinutes: breakdown.totalMinutes
         }
       });
@@ -304,7 +332,7 @@ export function processSnapshot(rawSnapshot: RawSnapshot): ProcessedSnapshot {
       nome,
       profession_code: profile.profession_code,
       shift_code: profile.shift_code,
-      turnoPadrao: typeof userShiftObj === 'object' ? userShiftObj?.name || 'Sem Turno' : 'Sem Turno',
+      turnoPadrao: currentShiftRow ? shiftLabel(currentShiftRow) : 'Sem Turno',
       days: daysSnapshots
     });
   }
@@ -319,11 +347,11 @@ export function processSnapshot(rawSnapshot: RawSnapshot): ProcessedSnapshot {
   });
 
   // Construir slices do gráfico de rosca (dailyChartSlices) a partir da flatOSList e totalDailyWaitingMinutes
-  const dailyChartSlices: Array<{ name: string; value: number; time: string; is_percurso?: boolean; is_waiting?: boolean }> = [];
+  const dailyChartSlices: ProcessedSnapshot['dailyChartSlices'] = [];
   const osDataMap = new Map<string, any>();
 
   flatOSList.forEach(os => {
-    if (os.hora_inicio && os.hora_final) {
+    if (os.hora_inicio && os.hora_final && !os.is_almoco) {
       const duration = calculateDuration(os.hora_inicio, os.hora_final);
       const isPercurso = !!os.is_percurso;
       const key = isPercurso ? `Percurso-${os.id}` : (os.af || os.os || 'Sem ID');
@@ -344,6 +372,15 @@ export function processSnapshot(rawSnapshot: RawSnapshot): ProcessedSnapshot {
 
   dailyChartSlices.push(...Array.from(osDataMap.values()));
 
+  if (totalDailyLunchMinutes > 0) {
+    dailyChartSlices.push({
+      name: 'Almoço',
+      value: totalDailyLunchMinutes,
+      time: formatDuration(totalDailyLunchMinutes),
+      is_lunch: true
+    });
+  }
+
   if (totalDailyWaitingMinutes > 0) {
     dailyChartSlices.push({
       name: 'Aguardando Serviço',
@@ -354,10 +391,10 @@ export function processSnapshot(rawSnapshot: RawSnapshot): ProcessedSnapshot {
   }
 
   // Construir slices do gráfico em barras (monthlyChartSlices) agregando os DaySnapshots por data
-  const dayTotalsMap = new Map<string, { minutes: number; percursoMinutes: number; waitingMinutes: number }>();
+  const dayTotalsMap = new Map<string, { minutes: number; percursoMinutes: number; waitingMinutes: number; lunchMinutes: number }>();
   for (const dayObj of allDaysInInterval) {
     const dStr = format(dayObj, 'yyyy-MM-dd');
-    dayTotalsMap.set(dStr, { minutes: 0, percursoMinutes: 0, waitingMinutes: 0 });
+    dayTotalsMap.set(dStr, { minutes: 0, percursoMinutes: 0, waitingMinutes: 0, lunchMinutes: 0 });
   }
 
   for (const emp of employeesSnapshots) {
@@ -367,6 +404,7 @@ export function processSnapshot(rawSnapshot: RawSnapshot): ProcessedSnapshot {
         existing.minutes += daySnap.totals.osMinutes;
         existing.percursoMinutes += daySnap.totals.percursoMinutes;
         existing.waitingMinutes += daySnap.totals.aguardandoMinutes;
+        existing.lunchMinutes += daySnap.totals.lunchMinutes;
       }
     }
   }
@@ -376,25 +414,30 @@ export function processSnapshot(rawSnapshot: RawSnapshot): ProcessedSnapshot {
     day: format(parseISO(dateStr), 'dd/MM'),
     minutes: val.minutes,
     percursoMinutes: val.percursoMinutes,
-    waitingMinutes: val.waitingMinutes
+    waitingMinutes: val.waitingMinutes,
+    lunchMinutes: val.lunchMinutes
   }));
 
   // Resumo dos Totais
   let osMinutesSum = 0;
   let percursoMinutesSum = 0;
   let waitingMinutesSum = 0;
+  let lunchMinutesSum = 0;
 
   monthlyChartSlices.forEach(m => {
     osMinutesSum += m.minutes;
     percursoMinutesSum += m.percursoMinutes;
     waitingMinutesSum += m.waitingMinutes;
+    lunchMinutesSum += m.lunchMinutes;
   });
 
   const summaryTotals = {
     osMinutes: osMinutesSum,
     percursoMinutes: percursoMinutesSum,
     aguardandoMinutes: waitingMinutesSum,
-    totalMinutes: osMinutesSum + percursoMinutesSum + waitingMinutesSum,
+    lunchMinutes: lunchMinutesSum,
+    idleMinutes: waitingMinutesSum + lunchMinutesSum,
+    totalMinutes: osMinutesSum + percursoMinutesSum + waitingMinutesSum + lunchMinutesSum,
     totalOsCount: flatOSList.length,
     pendingOsCount: flatOSList.filter(os => !os.confirmed).length
   };

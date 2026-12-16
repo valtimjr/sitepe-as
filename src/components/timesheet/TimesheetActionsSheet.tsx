@@ -16,7 +16,6 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
-import { ALL_TURNS, ShiftTurn } from '@/services/shiftService';
 import type { Timesheet } from '@/hooks/useTimesheet';
 
 interface Props {
@@ -53,13 +52,13 @@ const TimesheetActionsSheet: React.FC<Props> = ({ open, onOpenChange, timesheet:
               <SectionTitle>Escala</SectionTitle>
               <div className="space-y-1.5">
                 <Label htmlFor="actions-turn">Turno</Label>
-                <Select value={t.selectedTurn} onValueChange={v => t.changeTurn(v as ShiftTurn)} disabled={t.isGenerating}>
+                <Select value={t.selectedTurn} onValueChange={t.changeTurn} disabled={t.isGenerating}>
                   <SelectTrigger id="actions-turn" className="h-11" aria-label="Turno">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    {ALL_TURNS.map(turn => (
-                      <SelectItem key={turn} value={turn}>{turn}</SelectItem>
+                    {t.turnOptions.map(o => (
+                      <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>
                     ))}
                   </SelectContent>
                 </Select>

@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import { autoChooseSchedule } from './fixtures/schedule';
 
 const openCardMenu = async (page: Page) => {
   await page
@@ -18,6 +19,7 @@ test.describe('Minha Lista: nuvem pelo menu do cartão', () => {
 
   test('Salvar envia a lista e Atualizar sincroniza a versão mais nova', async ({ page }) => {
     test.setTimeout(90000);
+    await autoChooseSchedule(page);
 
     // Entra pela página de login
     await page.goto('/login', { timeout: 15000 });

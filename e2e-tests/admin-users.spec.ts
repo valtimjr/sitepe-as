@@ -14,9 +14,10 @@ const PROFESSIONS = [
   { name: 'Mecânico', ref_code: 1 },
 ];
 const SHIFTS = [
-  { name: 'Turno A', ref_code: 1 },
-  { name: 'Turno B', ref_code: 2 },
+  { name: 'Turno A', ref_code: 1, schedule_key: null },
+  { name: '4x2 12 dias · Grupo 2', ref_code: 12, schedule_key: '4x2-12d-g2' },
 ];
+const NEW_SHIFT_LABEL = 'Escala 12 dias · Grupo 2';
 
 // Simula o usuário logado pelo cache local da sessão e responde o banco com dados fixos
 async function setup(page: Page, role: 'admin' | 'moderator' = 'admin') {
@@ -31,6 +32,12 @@ async function setup(page: Page, role: 'admin' | 'moderator' = 'admin') {
   await page.route(/\/rest\/v1\/rpc\/admin_list_users/, (route) => route.fulfill({ json: USERS }));
   await page.route(/\/rest\/v1\/professions(\?|$)/, (route) => route.fulfill({ json: PROFESSIONS }));
   await page.route(/\/rest\/v1\/shifts(\?|$)/, (route) => route.fulfill({ json: SHIFTS }));
+  await page.route(/\/rest\/v1\/shift_assignments(\?|$)/, (route) => route.fulfill({ json: [] }));
+  const scheduleCalls: Record<string, unknown>[] = [];
+  await page.route(/\/rest\/v1\/rpc\/admin_set_user_schedule/, (route) => {
+    scheduleCalls.push(route.request().postDataJSON());
+    return route.fulfill({ status: 200, json: null });
+  });
   const patches: Record<string, unknown>[] = [];
   await page.route(/\/rest\/v1\/profiles(\?|$)/, (route) => {
     if (route.request().method() === 'PATCH') {
@@ -39,13 +46,13 @@ async function setup(page: Page, role: 'admin' | 'moderator' = 'admin') {
     }
     return route.fulfill({ json: [] });
   });
-  return patches;
+  return { patches, scheduleCalls };
 }
 
 test.describe('Painel Administração - Usuários', () => {
   test('celular: busca, contador, editar turno e aviso de crachá repetido', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
-    const patches = await setup(page);
+    const { patches, scheduleCalls } = await setup(page);
     await page.goto('/usina_vale/admin');
 
     await page.getByTestId('admin-section-list').getByRole('link', { name: /^Usuários/ }).click();
@@ -67,19 +74,23 @@ test.describe('Painel Administração - Usuários', () => {
     await page.getByTestId('user-counter-duplicates').click();
     await expect(rows).toHaveCount(4);
 
-    // Editar o turno envia só o campo alterado
+    // Trocar a escala grava no histórico a partir da data escolhida (sem mexer no perfil)
     await rows.filter({ hasText: 'Ana Costa' }).click();
     const sheet = page.getByTestId('user-edit-sheet');
     await expect(sheet).toBeVisible();
     await sheet.getByRole('combobox', { name: 'Turno' }).click();
-    await page.getByRole('option', { name: 'Turno B' }).click();
+    await page.getByRole('option', { name: NEW_SHIFT_LABEL }).click();
+    // Troca valendo a partir de hoje: a lista já mostra a nova escala
+    const validFrom = await page.evaluate(() => {
+      const d = new Date();
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    });
+    await sheet.getByTestId('user-shift-valid-from').fill(validFrom);
     await sheet.getByRole('button', { name: 'Salvar' }).click();
     await expect(sheet).toBeHidden();
-    expect(patches).toHaveLength(1);
-    const { updated_at, ...sent } = patches[0];
-    expect(updated_at).toBeTruthy();
-    expect(sent).toEqual({ shift_code: 2 });
-    await expect(rows.filter({ hasText: 'Ana Costa' })).toContainText('Turno B');
+    expect(patches).toHaveLength(0);
+    expect(scheduleCalls).toEqual([{ p_user_id: 'u-ana', p_ref_code: 12, p_valid_from: validFrom }]);
+    await expect(rows.filter({ hasText: 'Ana Costa' })).toContainText(NEW_SHIFT_LABEL);
 
     // Crachá de outra pessoa trava o Salvar
     await rows.filter({ hasText: 'Ana Costa' }).click();

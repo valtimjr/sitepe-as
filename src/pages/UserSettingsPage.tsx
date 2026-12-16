@@ -18,6 +18,8 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { useCompany } from '@/context/CompanyContext';
 import { Checkbox } from '@/components/ui/checkbox';
+import { SCHEDULE_CUTOFF, toOpDate } from '@/domain/schedule';
+import { shiftLabel } from '@/services/shiftService';
 
 type AttributeItem = { name: string; ref_code: number | null };
 
@@ -35,6 +37,8 @@ const UserSettingsPage: React.FC = () => {
   
   const [professionCode, setProfessionCode] = useState('');
   const [shiftCode, setShiftCode] = useState('');
+  // A partir de 16/12/2026 a escala é escolhida uma única vez; depois, só o admin troca
+  const shiftLocked = toOpDate(new Date()) >= SCHEDULE_CUTOFF && sessionProfile?.role !== 'admin';
   
   const [availableProfessions, setAvailableProfessions] = useState<AttributeItem[]>([]);
   const [availableShifts, setAvailableShifts] = useState<AttributeItem[]>([]);
@@ -64,11 +68,11 @@ const UserSettingsPage: React.FC = () => {
       try {
         const [profRes, shiftRes] = await Promise.all([
           supabase.from('professions').select('name, ref_code').eq('company', company).order('name'),
-          supabase.from('shifts').select('name, ref_code').eq('company', company).order('name')
+          supabase.from('shifts').select('name, ref_code, schedule_key').eq('company', company).order('ref_code')
         ]);
         
         if (profRes.data && profRes.data.length > 0) setAvailableProfessions(profRes.data);
-        if (shiftRes.data && shiftRes.data.length > 0) setAvailableShifts(shiftRes.data);
+        if (shiftRes.data && shiftRes.data.length > 0) setAvailableShifts(shiftRes.data.map(s => ({ name: shiftLabel(s), ref_code: s.ref_code })));
       } catch (e) {
         console.error('Error fetching attributes:', e);
       }
@@ -105,7 +109,7 @@ const UserSettingsPage: React.FC = () => {
           avatar_url: avatarUrl,
           suggest_parts: suggestParts,
           profession_code: professionCode ? parseInt(professionCode) : null,
-          shift_code: shiftCode ? parseInt(shiftCode) : null,
+          ...(shiftLocked ? {} : { shift_code: shiftCode ? parseInt(shiftCode) : null }),
           updated_at: new Date().toISOString(),
         })
         .eq('id', user.id);
@@ -235,7 +239,7 @@ const UserSettingsPage: React.FC = () => {
                       key={`shift-${shiftCode}`}
                       value={shiftCode || undefined} 
                       onValueChange={setShiftCode} 
-                      disabled={isSavingProfile}
+                      disabled={isSavingProfile || shiftLocked}
                     >
                       <SelectTrigger id="shift">
                         <SelectValue placeholder="Selecione seu turno" />
@@ -246,6 +250,7 @@ const UserSettingsPage: React.FC = () => {
                         ))}
                       </SelectContent>
                     </Select>
+                    {shiftLocked && <p className="text-xs text-muted-foreground">Para trocar a escala, fale com o administrador.</p>}
                   </div>
                 </div>
                 <div>

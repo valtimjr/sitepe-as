@@ -158,16 +158,16 @@ const AdminReportPage = () => {
     setIsFetching(true);
 
     try {
-      const [profilesRes, shiftsRes, profsRes, afsData, ordersRes] = await Promise.all([
+      const [profilesRes, shiftsRes, profsRes, afsData, ordersRes, assignmentsRes] = await Promise.all([
         supabase
           .from('profiles')
           .select('id, first_name, last_name, role, badge, profession_code, shift_code')
           .order('first_name', { ascending: true }),
         supabase
           .from('shifts')
-          .select('name, ref_code, entry_time, exit_time')
+          .select('name, ref_code, entry_time, exit_time, schedule_key')
           .eq('company', company)
-          .order('name'),
+          .order('ref_code'),
         supabase
           .from('professions')
           .select('name, ref_code')
@@ -179,7 +179,11 @@ const AdminReportPage = () => {
           .select('*')
           .gte('date', fetchStart)
           .lte('date', fetchEnd)
-          .eq('company', company)
+          .eq('company', company),
+        supabase
+          .from('shift_assignments')
+          .select('id, user_id, shift_ref_code, valid_from, created_at, created_by')
+          .order('valid_from')
       ]);
 
       // Uma busca mais nova já está a caminho
@@ -209,6 +213,7 @@ const AdminReportPage = () => {
         },
         profiles: fetchedUsers,
         shifts: fetchedShifts,
+        shiftAssignments: assignmentsRes.data || [],
         dailyServiceOrders: ordersRes.data || [],
         professions: fetchedProfessions,
         afs: fetchedAfs
@@ -257,6 +262,8 @@ const AdminReportPage = () => {
       osMinutes: 0,
       percursoMinutes: 0,
       aguardandoMinutes: 0,
+      lunchMinutes: 0,
+      idleMinutes: 0,
       totalMinutes: 0,
       totalOsCount: 0,
       pendingOsCount: 0
@@ -276,10 +283,13 @@ const AdminReportPage = () => {
     let osMinutes = 0;
     let percursoMinutes = 0;
     let waitingMinutes = 0;
+    let lunchMinutes = 0;
 
     dailyChartData.forEach(slice => {
       if (slice.is_waiting) {
         waitingMinutes += slice.value;
+      } else if (slice.is_lunch) {
+        lunchMinutes += slice.value;
       } else if (slice.is_percurso) {
         percursoMinutes += slice.value;
       } else {
@@ -291,7 +301,8 @@ const AdminReportPage = () => {
       osMinutes,
       percursoMinutes,
       waitingMinutes,
-      totalMinutes: osMinutes + percursoMinutes + waitingMinutes
+      lunchMinutes,
+      totalMinutes: osMinutes + percursoMinutes + waitingMinutes + lunchMinutes
     };
   }, [dailyChartData]);
 
@@ -431,15 +442,16 @@ const AdminReportPage = () => {
   // Exportação CSV
   const handleGenerateCSV = () => {
     const grouped = groupReportData();
-    const headers = ['Data', 'Usuário', 'AF', 'OS', 'Agregado', 'Equipamento', 'Serviço', 'Início', 'Fim', 'Duração'];
+    const headers = ['Data', 'Usuário', 'Tipo', 'AF', 'OS', 'Agregado', 'Equipamento', 'Serviço', 'Início', 'Fim', 'Duração'];
     if (includeTypedStatus) headers.push('Status');
     let csvContent = headers.join(',') + '\n';
     Object.values(grouped).forEach(data => {
       data.forEach((os: any) => {
-        const agregadoVal = (!os.is_percurso && os.agregado && os.numero_agregado) ? os.numero_agregado : '-';
+        const agregadoVal = (!os.is_percurso && !os.is_almoco && os.agregado && os.numero_agregado) ? os.numero_agregado : '-';
         const row = [
           format(parseISO(os.recordDate), 'dd/MM/yyyy'),
           `"${os.userDisplayName}"`,
+          os.is_almoco ? 'Almoço' : os.is_percurso ? 'Percurso' : 'OS',
           `"${os.af || '-'}"`,
           `"${os.os || '-'}"`,
           `"${agregadoVal}"`,
@@ -514,10 +526,21 @@ const AdminReportPage = () => {
       yPos += 12;
 
       doc.setFont(undefined, 'normal');
-      doc.text(`Aguardando Serviço:`, 40, yPos);
+      doc.text(`Hora parada:`, 40, yPos);
       doc.setFont(undefined, 'bold');
+      doc.setTextColor(217, 119, 6);
+      doc.text(formatDuration(summaryTotals.idleMinutes), 160, yPos);
+      yPos += 12;
+
+      doc.setFont(undefined, 'normal');
       doc.setTextColor(22, 163, 74);
+      doc.text(`   Aguardando Serviço:`, 40, yPos);
       doc.text(formatDuration(summaryTotals.aguardandoMinutes), 160, yPos);
+      yPos += 12;
+
+      doc.setTextColor(217, 119, 6);
+      doc.text(`   Almoço:`, 40, yPos);
+      doc.text(formatDuration(summaryTotals.lunchMinutes), 160, yPos);
       yPos += 12;
 
       doc.setTextColor(30, 41, 59);
@@ -588,8 +611,9 @@ const AdminReportPage = () => {
           total += d;
           
           const isPercurso = !!os.is_percurso;
-          let serviceName = isPercurso ? 'Percurso (Tempo de Deslocamento)' : (os.servico_executado || '-');
-          if (!isPercurso && os.agregado && os.numero_agregado) {
+          const isAlmoco = !!os.is_almoco;
+          let serviceName = isAlmoco ? 'Almoço' : isPercurso ? 'Percurso (Tempo de Deslocamento)' : (os.servico_executado || '-');
+          if (!isPercurso && !isAlmoco && os.agregado && os.numero_agregado) {
             serviceName = `[Agregado: ${os.numero_agregado}] ${serviceName}`;
           }
           
@@ -597,7 +621,7 @@ const AdminReportPage = () => {
             format(parseISO(os.recordDate), 'dd/MM/yyyy'),
             os.userDisplayName,
             os.af || '-',
-            isPercurso ? '-' : (os.os || '-'),
+            isPercurso || isAlmoco ? '-' : (os.os || '-'),
             serviceName,
             formatDuration(d)
           ];
@@ -614,6 +638,7 @@ const AdminReportPage = () => {
           }
           
           row.is_percurso = isPercurso;
+          row.is_almoco = isAlmoco;
           return row;
         });
 
@@ -642,7 +667,11 @@ const AdminReportPage = () => {
           },
           didParseCell: (hookData) => {
             const rawRow: any = hookData.row.raw;
-            if (rawRow && rawRow.is_percurso) {
+            if (rawRow && rawRow.is_almoco) {
+              hookData.cell.styles.fillColor = [255, 251, 235];
+              hookData.cell.styles.textColor = [180, 83, 9];
+              hookData.cell.styles.fontStyle = 'bold';
+            } else if (rawRow && rawRow.is_percurso) {
               hookData.cell.styles.fillColor = [254, 242, 242];
               hookData.cell.styles.textColor = [220, 38, 38];
               hookData.cell.styles.fontStyle = 'bold';

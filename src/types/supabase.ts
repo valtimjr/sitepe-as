@@ -138,6 +138,8 @@ export interface ServiceOrderData {
   servico_executado: string;
   parts: ServiceOrderPart[];
   is_percurso?: boolean;
+  /** Intervalo de almoço (só Início e Fim). Ausente em registros antigos = não é almoço. */
+  is_almoco?: boolean;
   agregado?: boolean;
   numero_agregado?: string | null;
 }
