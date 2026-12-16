@@ -35,6 +35,7 @@ test('escala 4x2: escolha obrigatória e almoço com Fim sugerido', async ({ pag
 
   // Escala 12 dias · Grupo 4 = Dia (07:00–19:00) em 16/12/2026
   await chooseSchedule(page, 'doze', 4);
+  await expect(page.getByText('Escala confirmada.')).toBeVisible();
 
   await page.goto('/usina_vale/service-orders');
   await expect(page.getByTestId('os-desktop')).toBeVisible({ timeout: 15000 });

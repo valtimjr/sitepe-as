@@ -175,6 +175,7 @@ const App = () => (
   <QueryClientProvider client={queryClient}>
     <TooltipProvider>
       <AppWrapper />
+      <Sonner position="top-center" closeButton />
     </TooltipProvider>
   </QueryClientProvider>
 );
