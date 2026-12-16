@@ -33,8 +33,17 @@ test('escala 4x2: escolha obrigatória e almoço com Fim sugerido', async ({ pag
   await page.keyboard.press('Escape');
   await expect(dialog).toBeVisible();
 
-  // Escala 12 dias · Grupo 4 = Dia (07:00–19:00) em 16/12/2026
-  await chooseSchedule(page, 'doze', 4);
+  // 4 grupos na de 12 dias
+  await dialog.getByTestId('schedule-modality-doze').click();
+  await expect(dialog.getByRole('radio')).toHaveCount(4);
+  await dialog.getByRole('button', { name: 'Voltar' }).click();
+  // 3 grupos na semanal
+  await dialog.getByTestId('schedule-modality-semanal').click();
+  await expect(dialog.getByRole('radio')).toHaveCount(3);
+  await dialog.getByRole('button', { name: 'Voltar' }).click();
+
+  // Escala 12 dias · Grupo 1 (Pessoa 1) = Dia (07:00–19:00) em 16/12/2026
+  await chooseSchedule(page, 'doze', 1);
   await expect(page.getByText('Escala confirmada.')).toBeVisible();
 
   await page.goto('/usina_vale/service-orders');

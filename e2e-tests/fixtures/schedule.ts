@@ -7,7 +7,7 @@ import { expect, type Page } from '@playwright/test';
 export const AFTER_CUTOFF_TIMEZONE = 'Pacific/Kiritimati';
 
 /** Escolhe modalidade e grupo na janela obrigatória e confirma. */
-export async function chooseSchedule(page: Page, modality: 'doze' | 'semanal' = 'doze', group = 4) {
+export async function chooseSchedule(page: Page, modality: 'doze' | 'semanal' = 'doze', group = 1) {
   const dialog = page.getByTestId('schedule-choice-dialog');
   await dialog.getByTestId(`schedule-modality-${modality}`).click();
   await dialog.getByRole('radio', { name: new RegExp(`Grupo ${group}`) }).click();

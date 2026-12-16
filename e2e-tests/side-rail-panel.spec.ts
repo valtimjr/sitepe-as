@@ -86,7 +86,10 @@ test.describe('Painel que se expande da barra lateral (computador)', () => {
     await page.getByTestId('side-rail-more').click();
     const panel = page.getByTestId('side-rail-panel');
     await expect(page.getByRole('dialog', { name: 'Mais opções' })).toBeVisible();
-    await expect(panel.getByText('Escala Anual')).toBeVisible();
+    const schedule = panel.getByRole('link', { name: 'Escala Anual' });
+    await expect(schedule).toBeVisible();
+    await expect(schedule).toHaveAttribute('href', '/usina_vale/escala');
+    await expect(schedule).not.toHaveAttribute('target', '_blank');
     await expect(panel.getByText('Você está navegando como visitante')).toBeVisible();
     await expect(panel.getByTestId('mobile-list-browser')).toHaveCount(0);
 

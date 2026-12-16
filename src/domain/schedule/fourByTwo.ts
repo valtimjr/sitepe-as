@@ -11,20 +11,15 @@ export const FOUR_BY_TWO_HOURS: Record<Turn, { entry: string; exit: string }> = 
 /** Almoço previsto num dia de 12h. */
 export const FOUR_BY_TWO_LUNCH_MINUTES = 120;
 
-interface DozeGroup { readonly group: number; readonly phase: number }
-interface SemanalGroup { readonly group: number; readonly workPhase: number; readonly firstTurn: Turn }
+interface GroupDef { readonly group: number; readonly phase: number; readonly description: string }
 
-interface ScheduleDefinition {
-  readonly doze: { readonly label: string; readonly description: string; readonly pattern: string; readonly groups: readonly DozeGroup[] };
-  readonly semanal: { readonly label: string; readonly description: string; readonly workPattern: string; readonly groups: readonly SemanalGroup[] };
-}
+interface ModalityDef { readonly label: string; readonly description: string; readonly pattern: string; readonly groups: readonly GroupDef[] }
 
 /**
- * Escalas como dados.
- * - 12 dias: ciclo de 24 dias (4N 2F 4N 2F 4D 2F 4D 2F). Grupos defasados em 4 dias:
- *   todo dia há 2 grupos na noite, 2 no dia e 2 de folga.
- * - Semanal: 4 dias de trabalho e 2 de folga (ciclo de 6); o turno alterna a cada 7 dias
- *   contados de 16/12/2026. Grupos 1–3 começam no dia, 4–6 na noite, defasados em 2 dias.
+ * Escalas como dados, iguais à planilha do site Escala-Usina.
+ * Código do dia = `pattern[(dias desde 16/12/2026 + fase) % pattern.length]`.
+ * - 12 dias: ciclo de 24 dias, 4 pessoas (fases 12, 10, 0, 22).
+ * - Semanal: ciclo de 12 dias, 3 pessoas (fases 0, 4, 8).
  */
 export const FOUR_BY_TWO = {
   doze: {
@@ -32,28 +27,23 @@ export const FOUR_BY_TWO = {
     description: 'O turno troca a cada 12 dias: 4 noites e 2 folgas, duas vezes; depois 4 dias e 2 folgas, duas vezes.',
     pattern: 'NNNNFFNNNNFFDDDDFFDDDDFF',
     groups: [
-      { group: 1, phase: 0 },
-      { group: 2, phase: 4 },
-      { group: 3, phase: 8 },
-      { group: 4, phase: 12 },
-      { group: 5, phase: 16 },
-      { group: 6, phase: 20 },
+      { group: 1, phase: 12, description: 'Pessoa 1 na planilha' },
+      { group: 2, phase: 10, description: 'Pessoa 2 na planilha' },
+      { group: 3, phase: 0, description: 'Pessoa 3 na planilha' },
+      { group: 4, phase: 22, description: 'Pessoa 4 na planilha' },
     ],
   },
   semanal: {
     label: 'Escala semanal',
-    description: '4 dias de trabalho e 2 de folga. O turno (dia/noite) troca toda semana.',
-    workPattern: 'TTTTFF',
+    description: '4 dias e 2 folgas, depois 4 noites e 2 folgas. O turno troca a cada 6 dias.',
+    pattern: 'DDDDFFNNNNFF',
     groups: [
-      { group: 1, workPhase: 0, firstTurn: 'dia' },
-      { group: 2, workPhase: 2, firstTurn: 'dia' },
-      { group: 3, workPhase: 4, firstTurn: 'dia' },
-      { group: 4, workPhase: 0, firstTurn: 'noite' },
-      { group: 5, workPhase: 2, firstTurn: 'noite' },
-      { group: 6, workPhase: 4, firstTurn: 'noite' },
+      { group: 1, phase: 0, description: 'Pessoa 1 na planilha' },
+      { group: 2, phase: 4, description: 'Pessoa 2 na planilha' },
+      { group: 3, phase: 8, description: 'Pessoa 3 na planilha' },
     ],
   },
-} as const satisfies ScheduleDefinition;
+} as const satisfies Record<FourByTwoModality, ModalityDef>;
 
 const KEY_PREFIX: Record<FourByTwoModality, string> = { doze: '4x2-12d-g', semanal: '4x2-sem-g' };
 
@@ -72,6 +62,12 @@ export const fourByTwoLabel = (key: string) => {
   return p ? `${FOUR_BY_TWO[p.modality].label} · Grupo ${p.group}` : key;
 };
 
+/** "Pessoa n na planilha" do grupo. */
+export const fourByTwoGroupDescription = (key: string) => {
+  const p = parseFourByTwoKey(key);
+  return p ? FOUR_BY_TWO[p.modality].groups.find(g => g.group === p.group)!.description : '';
+};
+
 const mod = (n: number, m: number) => ((n % m) + m) % m;
 
 /** D, N ou F do grupo na data. `null` antes do início da escala ou chave inválida. */
@@ -80,19 +76,9 @@ export const fourByTwoDayCode = (key: string, date: OpDate): DayCode | null => {
   if (!p) return null;
   const days = daysBetween(FOUR_BY_TWO_ANCHOR, date);
   if (days < 0) return null;
-
-  if (p.modality === 'doze') {
-    const { pattern, groups } = FOUR_BY_TWO.doze;
-    const g = groups.find(x => x.group === p.group)!;
-    return pattern[mod(days + g.phase, pattern.length)] as DayCode;
-  }
-
-  const { workPattern, groups } = FOUR_BY_TWO.semanal;
+  const { pattern, groups } = FOUR_BY_TWO[p.modality];
   const g = groups.find(x => x.group === p.group)!;
-  if (workPattern[mod(days + g.workPhase, workPattern.length)] !== 'T') return 'F';
-  const week = Math.floor(days / 7);
-  const turn: Turn = week % 2 === 0 ? g.firstTurn : g.firstTurn === 'dia' ? 'noite' : 'dia';
-  return turn === 'dia' ? 'D' : 'N';
+  return pattern[mod(days + g.phase, pattern.length)] as DayCode;
 };
 
 /** Sequência de códigos a partir de `from` (prévia da janela e tabelas de conferência). */

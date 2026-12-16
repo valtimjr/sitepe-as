@@ -111,7 +111,10 @@ const ScheduleChoiceDialog: React.FC = () => {
                     className={cn('flex cursor-pointer items-center gap-3 p-3 transition-colors can-hover:hover:bg-muted/50', key === k && 'bg-primary/5')}
                   >
                     <RadioGroupItem id={id} value={k} disabled={!refByKey.has(k)} />
-                    <span className="w-16 shrink-0 font-semibold">Grupo {g.group}</span>
+                    <span className="flex w-16 shrink-0 flex-col">
+                      <span className="font-semibold">Grupo {g.group}</span>
+                      <span className="text-[10px] font-normal text-muted-foreground">Pessoa {g.group}</span>
+                    </span>
                     <SchedulePreview scheduleKey={k} from={today} className="flex-1" />
                   </Label>
                 );

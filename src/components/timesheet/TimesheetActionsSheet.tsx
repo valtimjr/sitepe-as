@@ -17,6 +17,8 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
 import type { Timesheet } from '@/hooks/useTimesheet';
+import { Link } from 'react-router-dom';
+import { useCompany } from '@/context/CompanyContext';
 
 interface Props {
   open: boolean;
@@ -30,6 +32,7 @@ const SectionTitle: React.FC<{ children: React.ReactNode }> = ({ children }) => 
 
 /** Escala, preenchimento automático, exportação e limpeza do mês. */
 const TimesheetActionsSheet: React.FC<Props> = ({ open, onOpenChange, timesheet: t }) => {
+  const { company } = useCompany();
   const [confirmClear, setConfirmClear] = useState(false);
   const empty = t.monthApontamentos.length === 0;
 
@@ -87,9 +90,9 @@ const TimesheetActionsSheet: React.FC<Props> = ({ open, onOpenChange, timesheet:
                 <FileDown className="mr-2 h-4 w-4" /> Exportar PDF
               </Button>
               <Button variant="outline" className="h-11 w-full justify-start" asChild>
-                <a href="https://escala.eletricarpm.com.br" target="_blank" rel="noopener noreferrer">
+                <Link to={`/${company}/escala`} onClick={() => onOpenChange(false)}>
                   <CalendarDays className="mr-2 h-4 w-4" /> Ver escala anual
-                </a>
+                </Link>
               </Button>
             </section>
 

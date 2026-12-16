@@ -21,7 +21,12 @@ interface SchedulePreviewProps {
 const SchedulePreview: React.FC<SchedulePreviewProps> = ({ scheduleKey, from, days = 12, className }) => {
   const list = fourByTwoPreview(scheduleKey, from, days);
   return (
-    <ol className={cn('grid grid-cols-12 gap-0.5', className)} aria-label="Próximos 12 dias" data-testid="schedule-preview">
+    <ol
+      className={cn('grid gap-0.5', className)}
+      style={{ gridTemplateColumns: `repeat(${days}, minmax(0, 1fr))` }}
+      aria-label={`Próximos ${days} dias`}
+      data-testid="schedule-preview"
+    >
       {list.map(({ date, code }) => {
         const c = code ?? 'F';
         const d = opDateToDate(date);

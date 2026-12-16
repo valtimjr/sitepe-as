@@ -140,14 +140,7 @@ const MoreMenuContent: React.FC<MoreMenuContentProps> = ({ onClose, onLogin, sho
       {toolLinks.map(link => (
         <MoreLink key={link.to} {...link} onNavigate={onClose} {...cascade()} />
       ))}
-      <MoreLink
-        to="https://escala.eletricarpm.com.br"
-        icon={CalendarDays}
-        label="Escala Anual"
-        external
-        onNavigate={onClose}
-        {...cascade()}
-      />
+      <MoreLink to={`/${company}/escala`} icon={CalendarDays} label="Escala Anual" onNavigate={onClose} {...cascade()} />
     </div>
   );
 

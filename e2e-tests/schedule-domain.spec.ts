@@ -19,36 +19,41 @@ import { getShiftSchedule } from '../src/domain/schedule/legacy/sixByOne';
 const START = toOpDate('2026-12-16');
 const codes = (key: string, n = 24) => fourByTwoPreview(key, START, n).map(d => d.code).join('');
 
-test.describe('Escala 4x2 · 12 dias', () => {
+// Sequências de referência da planilha do site Escala-Usina a partir de 16/12/2026.
+test.describe('Escala 4x2 · 12 dias (Pessoa 1–4)', () => {
   test('tabela dos primeiros 24 dias de cada grupo', () => {
-    expect(codes('4x2-12d-g1')).toBe('NNNNFFNNNNFFDDDDFFDDDDFF');
-    expect(codes('4x2-12d-g2')).toBe('FFNNNNFFDDDDFFDDDDFFNNNN');
-    expect(codes('4x2-12d-g3')).toBe('NNFFDDDDFFDDDDFFNNNNFFNN');
-    expect(codes('4x2-12d-g4')).toBe('DDDDFFDDDDFFNNNNFFNNNNFF');
-    expect(codes('4x2-12d-g5')).toBe('FFDDDDFFNNNNFFNNNNFFDDDD');
-    expect(codes('4x2-12d-g6')).toBe('DDFFNNNNFFNNNNFFDDDDFFDD');
+    expect(codes('4x2-12d-g1')).toBe('DDDDFFDDDDFFNNNNFFNNNNFF');
+    expect(codes('4x2-12d-g2')).toBe('FFDDDDFFDDDDFFNNNNFFNNNN');
+    expect(codes('4x2-12d-g3')).toBe('NNNNFFNNNNFFDDDDFFDDDDFF');
+    expect(codes('4x2-12d-g4')).toBe('FFNNNNFFNNNNFFDDDDFFDDDD');
+  });
+
+  test('o ciclo se repete a cada 24 dias', () => {
+    expect(fourByTwoPreview('4x2-12d-g1', addDays(START, 24), 24).map(d => d.code).join('')).toBe(codes('4x2-12d-g1'));
   });
 });
 
-test.describe('Escala 4x2 · semanal', () => {
+test.describe('Escala 4x2 · semanal (Pessoa 1–3)', () => {
   test('tabela dos primeiros 24 dias de cada grupo', () => {
-    expect(codes('4x2-sem-g1')).toBe('DDDDFFDNNNFFNNDDFFDDDNFF');
-    expect(codes('4x2-sem-g4')).toBe('NNNNFFNDDDFFDDNNFFNNNDFF');
+    expect(codes('4x2-sem-g1')).toBe('DDDDFFNNNNFFDDDDFFNNNNFF');
+    expect(codes('4x2-sem-g2')).toBe('FFNNNNFFDDDDFFNNNNFFDDDD');
+    expect(codes('4x2-sem-g3')).toBe('NNFFDDDDFFNNNNFFDDDDFFNN');
   });
-});
 
-test('cobertura: todo dia há 2 no dia, 2 na noite e 2 de folga em cada modalidade', () => {
-  for (const prefix of ['4x2-12d-g', '4x2-sem-g']) {
-    const keys = FOUR_BY_TWO_KEYS.filter(k => k.startsWith(prefix));
-    expect(keys).toHaveLength(6);
+  test('cobertura: todo dia há 1 no dia, 1 na noite e 1 de folga', () => {
+    const keys = FOUR_BY_TWO_KEYS.filter(k => k.startsWith('4x2-sem-g'));
+    expect(keys).toHaveLength(3);
     for (let i = 0; i < 120; i++) {
-      const day = addDays(START, i);
-      const c = keys.map(k => fourByTwoDayCode(k, day));
-      expect(c.filter(x => x === 'D')).toHaveLength(2);
-      expect(c.filter(x => x === 'N')).toHaveLength(2);
-      expect(c.filter(x => x === 'F')).toHaveLength(2);
+      const c = keys.map(k => fourByTwoDayCode(k, addDays(START, i))).sort().join('');
+      expect(c).toBe('DFN');
     }
-  }
+  });
+});
+
+test('4 grupos na de 12 dias e 3 na semanal; grupos antigos deixam de existir', () => {
+  expect(FOUR_BY_TWO_KEYS).toEqual(['4x2-12d-g1', '4x2-12d-g2', '4x2-12d-g3', '4x2-12d-g4', '4x2-sem-g1', '4x2-sem-g2', '4x2-sem-g3']);
+  expect(fourByTwoDayCode('4x2-12d-g5', START)).toBeNull();
+  expect(fourByTwoDayCode('4x2-sem-g4', START)).toBeNull();
 });
 
 test('4x2 não vale antes do corte', () => {
@@ -96,8 +101,10 @@ test.describe('Histórico de turnos', () => {
     expect(resolveDaySchedule(toOpDate('2026-12-15'), history).kind).not.toBe('none');
     expect(resolveDaySchedule(START, history).kind).toBe('none');
     expect(resolveDaySchedule(toOpDate('2026-12-17'), history).kind).toBe('none');
-    // Grupo 1 no dia 2 do ciclo = noite
-    expect(resolveDaySchedule(toOpDate('2026-12-18'), history)).toMatchObject({ kind: 'work', turn: 'noite', entry: '19:00', exit: '07:00', lunchMinutes: 120 });
+    // Grupo 1 no dia 2 do ciclo = dia
+    expect(resolveDaySchedule(toOpDate('2026-12-18'), history)).toMatchObject({ kind: 'work', turn: 'dia', entry: '07:00', exit: '19:00', lunchMinutes: 120 });
+    // Grupo 1 no dia 12 do ciclo = noite
+    expect(resolveDaySchedule(toOpDate('2026-12-28'), history)).toMatchObject({ kind: 'work', turn: 'noite', entry: '19:00', exit: '07:00' });
     expect(resolveDaySchedule(toOpDate('2027-01-05'), history)).toMatchObject({ kind: 'work', entry: '07:30', exit: '17:00', lunchMinutes: 84 });
   });
 });

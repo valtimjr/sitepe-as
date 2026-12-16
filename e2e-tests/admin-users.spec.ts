@@ -15,7 +15,7 @@ const PROFESSIONS = [
 ];
 const SHIFTS = [
   { name: 'Turno A', ref_code: 1, schedule_key: null },
-  { name: '4x2 12 dias · Grupo 2', ref_code: 12, schedule_key: '4x2-12d-g2' },
+  { name: 'Escala 12 dias · Grupo 2', ref_code: 12, schedule_key: '4x2-12d-g2' },
 ];
 const NEW_SHIFT_LABEL = 'Escala 12 dias · Grupo 2';
 

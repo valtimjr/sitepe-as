@@ -121,7 +121,7 @@ const Index = () => {
   const homeItems: HomeItem[] = [
     { key: 'catalog', to: `/${company}/custom-menu-view`, img: '11.png', icon: Menu, title: 'Catálogo de Peças', subtitle: summary?.catalog },
     { key: 'parts-list', to: `/${company}/parts-list`, img: '8.png', icon: List, title: 'Minha Lista de Peças', subtitle: summary?.lists },
-    { key: 'schedule', to: 'https://escala.eletricarpm.com.br', external: true, img: '9.png', icon: CalendarDays, title: 'Escala Anual', subtitle: 'Abre em nova aba' },
+    { key: 'schedule', to: `/${company}/escala`, img: '9.png', icon: CalendarDays, title: 'Escala Anual', subtitle: '12 meses · 4x2' },
     ...(canAccessTimeTracking
       ? [{ key: 'time-tracking', to: `/${company}/time-tracking`, img: '10.png', icon: Clock, title: 'Apontamento de Horas', subtitle: summary?.timesheet }]
       : []),

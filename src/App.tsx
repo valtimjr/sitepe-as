@@ -16,6 +16,7 @@ import ResetPasswordPage from "./pages/ResetPasswordPage";
 import ForgotPasswordPage from "./pages/ForgotPasswordPage";
 import UserSettingsPage from "./pages/UserSettingsPage";
 import TimeTrackingPage from "./pages/TimeTrackingPage";
+import AnnualSchedulePage from "./pages/AnnualSchedulePage";
 import CustomListPage from "./pages/CustomListPage";
 import MyCustomListsPage from "./pages/MyCustomListsPage";
 import CustomMenuOverview from "./pages/CustomMenuOverview";
@@ -159,6 +160,7 @@ const AppContent = () => {
         <Route path="admin" element={<DatabaseManagerPage />} />
         <Route path="settings" element={<UserSettingsPage />} />
         <Route path="time-tracking" element={<TimeTrackingPage />} />
+        <Route path="escala" element={<AnnualSchedulePage />} />
         <Route path="admin-report" element={<AdminReportPage />} />
         <Route path="custom-list/:listId" element={<CustomListPage />} />
 

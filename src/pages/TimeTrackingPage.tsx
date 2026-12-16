@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { addMonths, eachDayOfInterval, endOfMonth, format, getDay, startOfMonth, subMonths } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
 import { ArrowLeft, ArrowRight, CalendarCheck, CalendarDays, Clock, Clock3, Copy, Eraser, FileDown, Loader2, MoreHorizontal, Plus, Trash2 } from 'lucide-react';
@@ -39,6 +40,7 @@ interface DesktopProps {
 }
 
 const DesktopTimesheet: React.FC<DesktopProps> = ({ currentDate, onMonthChange, timesheet: t }) => {
+  const { company } = useCompany();
   const [otherDay, setOtherDay] = useState<Date | null>(null);
   const [confirmFillDay, setConfirmFillDay] = useState<Date | null>(null);
 
@@ -99,16 +101,16 @@ const DesktopTimesheet: React.FC<DesktopProps> = ({ currentDate, onMonthChange, 
               </div>
             )}
           </div>
-          <a href="https://escala.eletricarpm.com.br" target="_blank" rel="noopener noreferrer">
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Button variant="outline" className="rounded-none" aria-label="Visualizar Escala Anual">
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button variant="outline" className="rounded-none" aria-label="Visualizar Escala Anual" asChild>
+                <Link to={`/${company}/escala`}>
                   <CalendarDays className="h-4 w-4 mr-2" /> Escala Anual
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent>Visualizar Escala Anual</TooltipContent>
-            </Tooltip>
-          </a>
+                </Link>
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>Visualizar Escala Anual</TooltipContent>
+          </Tooltip>
         </div>
 
         <Card className="mb-4 rounded-none shadow-sm">
