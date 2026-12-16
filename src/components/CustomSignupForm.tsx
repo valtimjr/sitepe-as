@@ -20,6 +20,7 @@ interface CustomSignupFormProps {
 type AttributeItem = { name: string; ref_code: number | null };
 
 const BADGE_TAKEN_MESSAGE = 'Este crachá já está cadastrado. Fale com o administrador.';
+const INVALID_INVITE_MESSAGE = 'Este convite é inválido ou já foi utilizado. Peça um novo ao administrador.';
 
 const CustomSignupForm: React.FC<CustomSignupFormProps> = ({ uuid, onSuccess }) => {
   const navigate = useNavigate();
@@ -130,7 +131,12 @@ const CustomSignupForm: React.FC<CustomSignupFormProps> = ({ uuid, onSuccess }) 
       }
     } catch (error: any) {
       console.error('Erro de cadastro:', error);
-      showError(`Erro ao cadastrar: ${error.message}`);
+      const message = String(error?.message ?? '');
+      if (message.includes('invalid_invite') || message.includes('Database error saving new user')) {
+        showError(INVALID_INVITE_MESSAGE);
+      } else {
+        showError(`Erro ao cadastrar: ${message}`);
+      }
     } finally {
       setIsLoading(false);
     }

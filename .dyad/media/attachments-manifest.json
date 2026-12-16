@@ -86,5 +86,21 @@
     "sizeBytes": 233934,
     "createdAt": "2026-12-15T23:58:54.389Z",
     "logicalName": "escala 4x2 12dias.jpeg"
+  },
+  {
+    "originalName": "pasted-image-2026-12-16T01-21-27-503Z.png",
+    "storedFileName": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855.png",
+    "mimeType": "image/png",
+    "sizeBytes": 0,
+    "createdAt": "2026-12-16T01:21:40.667Z",
+    "logicalName": "pasted-image-2026-12-16T01-21-27-503Z.png"
+  },
+  {
+    "originalName": "Captura de tela 2026-12-15 222224.jpg",
+    "storedFileName": "c6470c6d8854fd532827e3f5181cdf75ff17d6d7ec950dd65394bbc9421aba75.jpg",
+    "mimeType": "image/jpeg",
+    "sizeBytes": 67589,
+    "createdAt": "2026-12-16T01:22:48.681Z",
+    "logicalName": "Captura de tela 2026-12-15 222224.jpg"
   }
 ]
