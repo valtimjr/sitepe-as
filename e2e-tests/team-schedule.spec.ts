@@ -4,6 +4,7 @@ import { bandRowsByDay, buildTeamMonth, resolveMembers, shortNames, uncoveredLis
 import { toOpDate } from '../src/domain/schedule';
 import { historyFromCurrentRow, type ScheduleRef } from '../src/services/shiftService';
 import { parseMembers, type TeamMember } from '../src/types/scheduleTeam';
+import type { Vacation } from '../src/types/vacation';
 
 const guest = (name: string, scheduleKey: string): TeamMember => ({ type: 'guest', id: `g-${name}`, name, scheduleKey });
 const DEC = [2026, 11] as const;
@@ -76,6 +77,22 @@ test.describe('Escala da equipe · lógica', () => {
     grid.days.forEach((d, i) => expect(rows[i].D).toBeGreaterThanOrEqual(d.bands.D.length));
   });
 
+  test('férias tiram a pessoa da faixa, mas a cobertura segue a escala normal', () => {
+    const members = full.semanal;
+    const vacation: Vacation = { id: 'v1', personId: 'g-S1', userId: null, startsOn: toOpDate('2026-12-20'), endsOn: toOpDate('2026-12-22') };
+    const without = buildTeamMonth(resolveMembers(members, [], noRef), ...DEC);
+    const grid = buildTeamMonth(resolveMembers(members, [], noRef, [vacation]), ...DEC);
+    for (const i of [19, 20, 21]) {
+      expect(grid.days[i].bands.V.map(p => p.shortName)).toEqual(['S1']);
+      for (const code of ['D', 'N', 'F'] as const) expect(grid.days[i].bands[code].map(p => p.shortName)).not.toContain('S1');
+    }
+    expect(grid.days[18].bands.V).toHaveLength(0);
+    expect(grid.days[22].bands.V).toHaveLength(0);
+    expect(grid.rows[0].cells[19]).toMatchObject({ code: 'V', label: 'Férias', hours: '20/12 a 22/12' });
+    expect(grid.uncovered).toBe(without.uncovered);
+    expect(grid.days.map(d => d.gaps)).toEqual(without.days.map(d => d.gaps));
+  });
+
   test('members inválidos do banco são ignorados', () => {
     const ok = guest('João', '4x2-sem-g2');
     expect(parseMembers([ok, { type: 'guest', id: 'x', name: 'X', scheduleKey: '4x2-12d-g9' }, null, { type: 'user' }])).toEqual([ok]);
@@ -110,7 +127,18 @@ const ELETRICA: TeamRecord = {
   members: [{ type: 'user', userId: 'u-maria' }, { type: 'user', userId: 'u-pedro' }, guest('João', '4x2-sem-g2')],
 };
 
-async function setup(page: Page, { role = 'moderator', teams = [] as TeamRecord[] }: { role?: 'moderator' | 'user' | null; teams?: TeamRecord[] } = {}) {
+interface VacationRecord {
+  id: string;
+  person_id: string;
+  user_id: string | null;
+  starts_on: string;
+  ends_on: string;
+}
+
+async function setup(
+  page: Page,
+  { role = 'moderator', teams = [] as TeamRecord[], vacations = [] as VacationRecord[] }: { role?: 'moderator' | 'user' | null; teams?: TeamRecord[]; vacations?: VacationRecord[] } = {},
+) {
   // Data fixa: 16/12/2026, início da 4x2
   await page.clock.setFixedTime(new Date('2026-12-16T12:00:00'));
   await page.addInitScript(
@@ -125,7 +153,7 @@ async function setup(page: Page, { role = 'moderator', teams = [] as TeamRecord[
     },
     { id: ME, r: role },
   );
-  const db = { teams: [...teams], requests: 0 };
+  const db = { teams: [...teams], requests: 0, vacations: [...vacations] as VacationRecord[] };
   await page.route(/\/rest\/v1\/rpc\/admin_list_users/, route => route.fulfill({ json: USERS }));
   await page.route(/\/rest\/v1\/professions(\?|$)/, route => route.fulfill({ json: PROFESSIONS }));
   await page.route(/\/rest\/v1\/shifts(\?|$)/, route => route.fulfill({ json: SHIFTS }));
@@ -133,6 +161,27 @@ async function setup(page: Page, { role = 'moderator', teams = [] as TeamRecord[
   await page.route(/\/rest\/v1\/shift_assignments(\?|$)/, route => {
     const filter = new URL(route.request().url()).searchParams.get('user_id') ?? '';
     return route.fulfill({ json: ASSIGNMENTS.filter(a => filter.includes(a.user_id)) });
+  });
+  await page.route(/\/rest\/v1\/vacations(\?|$)/, route => {
+    const req = route.request();
+    const id = new URL(req.url()).searchParams.get('id')?.replace('eq.', '');
+    const overlaps = (v: VacationRecord) =>
+      db.vacations.some(o => o.id !== v.id && o.person_id === v.person_id && o.starts_on <= v.ends_on && v.starts_on <= o.ends_on);
+    if (req.method() === 'POST') {
+      const created = { ...req.postDataJSON(), id: `v${db.vacations.length + 1}` };
+      if (overlaps(created)) return route.fulfill({ status: 409, json: { code: '23P01', message: 'conflicting key value violates exclusion constraint' } });
+      db.vacations.push(created);
+      return route.fulfill({ status: 201, json: [created] });
+    }
+    if (req.method() === 'PATCH') {
+      db.vacations = db.vacations.map(v => (v.id === id ? { ...v, ...req.postDataJSON() } : v));
+      return route.fulfill({ json: db.vacations.filter(v => v.id === id) });
+    }
+    if (req.method() === 'DELETE') {
+      db.vacations = db.vacations.filter(v => v.id !== id);
+      return route.fulfill({ status: 204, body: '' });
+    }
+    return route.fulfill({ json: db.vacations });
   });
   await page.route(/\/rest\/v1\/schedule_teams(\?|$)/, route => {
     db.requests++;
@@ -270,6 +319,74 @@ test.describe('Escala da equipe · computador', () => {
     await page.getByRole('button', { name: 'Excluir', exact: true }).click();
     await expect(page.getByTestId('team-empty')).toBeVisible();
     expect(db.teams).toHaveLength(0);
+  });
+
+  test('marca, edita e exclui férias; a faixa Férias aparece e a cobertura não muda', async ({ page }) => {
+    const db = await setup(page, { teams: [ELETRICA], vacations: [{ id: 'v0', person_id: 'g-João', user_id: null, starts_on: '2026-12-25', ends_on: '2026-12-31' }] });
+    await page.goto(URL_TEAM);
+    const uncovered = page.getByTestId('team-uncovered');
+    await expect(uncovered).toBeVisible();
+    const uncoveredBefore = await uncovered.textContent();
+    // Férias já salvas aparecem ao abrir
+    await expect(page.getByTestId('team-day-2026-12-26').getByTestId('band-V')).toContainText('João');
+
+    await page.getByTestId('team-vacations').click();
+    const dialog = page.getByTestId('vacation-dialog');
+    await expect(dialog.getByTestId('vacation-item')).toHaveCount(1);
+    await dialog.getByRole('combobox', { name: 'Pessoa' }).click();
+    await page.getByRole('option', { name: 'Maria Souza' }).click();
+    await dialog.getByLabel('Início').fill('2026-12-16');
+    await dialog.getByLabel('Fim').fill('2026-12-15');
+    await expect(dialog.getByTestId('vacation-error')).toHaveText('O fim não pode ser antes do início.');
+    await expect(dialog.getByRole('button', { name: 'Salvar' })).toBeDisabled();
+    await dialog.getByLabel('Fim').fill('2026-12-20');
+    await expect(dialog.getByTestId('vacation-summary')).toHaveText('16/12 a 20/12 · 5 dias');
+    await dialog.getByRole('button', { name: 'Salvar' }).click();
+    await expect(page.getByText('Férias de Maria marcadas (16/12 a 20/12)')).toBeVisible();
+    expect(db.vacations.at(-1)).toMatchObject({ person_id: 'u-maria', user_id: 'u-maria', starts_on: '2026-12-16', ends_on: '2026-12-20', company: 'usina_vale' });
+    await expect(dialog.getByTestId('vacation-item')).toHaveCount(2);
+    await expect(dialog.getByTestId('vacation-item').first()).toHaveText(/Maria · 16\/12 a 20\/12 \(5 dias\)/);
+
+    // Sobreposição da mesma pessoa
+    await dialog.getByRole('combobox', { name: 'Pessoa' }).click();
+    await page.getByRole('option', { name: 'Maria Souza' }).click();
+    await dialog.getByLabel('Início').fill('2026-12-20');
+    await dialog.getByLabel('Fim').fill('2026-12-22');
+    await expect(dialog.getByTestId('vacation-error')).toHaveText('Já existe férias de Maria entre 16/12 e 20/12.');
+    await expect(dialog.getByRole('button', { name: 'Salvar' })).toBeDisabled();
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+
+    // 16/12: Maria sai do Dia e vai para Férias; a cobertura continua igual
+    const day = page.getByTestId('team-day-2026-12-16');
+    await expect(day.getByTestId('band-V')).toContainText('Maria');
+    await expect(day.getByTestId('band-D')).not.toContainText('Maria');
+    await expect(page.getByTestId('team-day-2026-12-21').getByTestId('band-V')).toHaveCount(0);
+    await expect(uncovered).toHaveText(uncoveredBefore!);
+    await day.click();
+    await expect(page.getByTestId('team-day-detail').getByTestId('detail-V')).toContainText('Maria SouzaFérias de 16/12 a 20/12');
+    await page.keyboard.press('Escape');
+
+    await page.getByRole('radio', { name: 'Tabela' }).click();
+    await expect(page.getByTestId('team-row').first().getByTestId('cell-2026-12-16')).toHaveText('Fé');
+
+    // Edita: termina em 17/12
+    await page.getByTestId('team-vacations').click();
+    await dialog.getByRole('button', { name: 'Editar férias de Maria' }).click();
+    await expect(dialog.getByLabel('Início')).toHaveValue('2026-12-16');
+    await dialog.getByLabel('Fim').fill('2026-12-17');
+    await dialog.getByRole('button', { name: 'Salvar' }).click();
+    await expect(page.getByText('Férias de Maria atualizadas (16/12 a 17/12)')).toBeVisible();
+    expect(db.vacations.find(v => v.person_id === 'u-maria')).toMatchObject({ starts_on: '2026-12-16', ends_on: '2026-12-17' });
+
+    // Exclui com confirmação
+    await dialog.getByRole('button', { name: 'Excluir férias de Maria' }).click();
+    await expect(page.getByText('Excluir estas férias?')).toBeVisible();
+    await page.getByRole('button', { name: 'Excluir', exact: true }).click();
+    await expect(dialog.getByTestId('vacation-item')).toHaveCount(1);
+    expect(db.vacations.some(v => v.person_id === 'u-maria')).toBe(false);
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('team-row').first().getByTestId('cell-2026-12-16')).toHaveText('D');
   });
 
   test('exporta o mês em JPG e o ano em PDF com 12 páginas', async ({ page }) => {

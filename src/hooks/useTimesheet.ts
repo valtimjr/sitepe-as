@@ -17,6 +17,9 @@ import {
 } from '@/services/partListService';
 import { MY_SCHEDULE, generateMonthlyApontamentos, resolverForTurnOption, turnOptionsForMonth } from '@/services/shiftService';
 import { useShiftAssignments } from '@/hooks/useShiftAssignments';
+import { useMyVacations } from '@/hooks/useVacations';
+import { toOpDate } from '@/domain/schedule';
+import { vacationOn } from '@/types/vacation';
 import { MonthlyApontamento } from '@/types/supabase';
 import { dismissToast, showError, showLoading, showSuccess } from '@/utils/toast';
 import { lazyGenerateTimeTrackingPdf } from '@/utils/pdfExportUtils';
@@ -40,6 +43,7 @@ export const useTimesheet = (currentDate: Date) => {
   const [loadedMonth, setLoadedMonth] = useState<string | null>(null);
   const [savingDates, setSavingDates] = useState<Set<string>>(new Set());
   const { ref: scheduleRef, shifts, rowAt, loading: isShiftLoading } = useShiftAssignments();
+  const { vacations, loading: isVacationLoading } = useMyVacations(userId);
   const [autoFill, setAutoFillState] = useState(false);
   const [isSavingAutoFill, setIsSavingAutoFill] = useState(false);
   const turnOptions = useMemo(() => turnOptionsForMonth(currentDate, shifts), [currentDate, shifts]);
@@ -134,6 +138,12 @@ export const useTimesheet = (currentDate: Date) => {
   /** Horário do turno vigente no dia (conforme o histórico); avisa e retorna null se não houver. */
   const getShiftScheduleFor = useCallback(
     (day: Date): DaySchedule | null => {
+      if (isVacationLoading) {
+        showError('Carregando informações do seu turno. Tente novamente em instantes.');
+        return null;
+      }
+      // Férias valem sobre qualquer escala
+      if (userId && vacationOn(vacations, userId, toOpDate(day))) return { status: 'Férias' };
       if (isShiftLoading || !scheduleRef) {
         showError('Carregando informações do seu turno. Tente novamente em instantes.');
         return null;
@@ -145,7 +155,7 @@ export const useTimesheet = (currentDate: Date) => {
       }
       return schedule;
     },
-    [isShiftLoading, scheduleRef],
+    [isShiftLoading, scheduleRef, isVacationLoading, vacations, userId],
   );
 
   const fillFromShift = useCallback(
@@ -192,7 +202,13 @@ export const useTimesheet = (currentDate: Date) => {
     setIsGenerating(true);
     const toastId = showLoading('Gerando escala e sincronizando...');
     try {
-      const days = generateMonthlyApontamentos(currentDate, resolverForTurnOption(selectedTurn, scheduleRef, shifts));
+      if (isVacationLoading) {
+        showError('Carregando suas férias. Tente novamente em instantes.');
+        return;
+      }
+      const resolve = resolverForTurnOption(selectedTurn, scheduleRef, shifts);
+      // Férias valem sobre qualquer escala
+      const days = generateMonthlyApontamentos(currentDate, day => (vacationOn(vacations, userId, toOpDate(day)) ? { status: 'Férias' } : resolve(day)));
       if (days.length === 0) {
         showError('Nenhum dia com escala neste mês para a opção escolhida.');
         return;
@@ -216,7 +232,7 @@ export const useTimesheet = (currentDate: Date) => {
       dismissToast(toastId);
       setIsGenerating(false);
     }
-  }, [userId, currentDate, selectedTurn, selectedTurnLabel, scheduleRef, shifts, monthYear, company, enqueue]);
+  }, [userId, currentDate, selectedTurn, selectedTurnLabel, scheduleRef, shifts, monthYear, company, enqueue, isVacationLoading, vacations]);
 
   const clearMonth = useCallback(async () => {
     if (!userId) return;

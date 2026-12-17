@@ -1,11 +1,15 @@
 import { FOUR_BY_TWO_HOURS, fourByTwoDayCode, isBeforeCutoff, opDateToDate, type OpDate } from '@/domain/schedule';
 import { resolveShiftScheduleInfo, type ScheduleRef } from '@/services/shiftService';
+import { vacationRange, type Vacation } from '@/types/vacation';
 
 /** Seleção da página: a escala do usuário (histórico) ou uma chave 4x2. */
 export type Selection = 'mine' | string;
 
-/** D = Dia, N = Noite, I = Intermediário (6x1), F = Folga. */
-export type CellCode = 'D' | 'N' | 'I' | 'F';
+/** D = Dia, N = Noite, I = Intermediário (6x1), F = Folga, V = Férias. */
+export type CellCode = 'D' | 'N' | 'I' | 'F' | 'V';
+
+/** Letra mostrada na célula (Férias não cabe em uma letra só). */
+export const CELL_LETTER: Record<CellCode, string> = { D: 'D', N: 'N', I: 'I', F: 'F', V: 'Fé' };
 
 export interface CellInfo {
   code: CellCode | null;
@@ -16,6 +20,9 @@ export interface CellInfo {
 }
 
 export const NONE: CellInfo = { code: null, label: 'Sem escala' };
+
+/** Dia de férias: `hours` leva o período ("05/01 a 03/02"). */
+export const vacationCell = (v: Vacation): CellInfo => ({ code: 'V', label: 'Férias', hours: vacationRange(v) });
 
 const range = (entry: string, exit: string) => `${entry}–${exit}`;
 
@@ -57,5 +64,6 @@ export const CELL_STYLE: Record<CellCode | 'none', string> = {
   N: 'bg-blue-600 text-white',
   I: 'bg-amber-500 text-white',
   F: 'bg-red-500 text-white',
+  V: 'bg-violet-500 text-white',
   none: 'bg-muted/40 text-muted-foreground',
 };

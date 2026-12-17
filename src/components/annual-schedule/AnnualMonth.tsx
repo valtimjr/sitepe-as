@@ -3,7 +3,7 @@ import { format } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
 import { opDateToDate, toOpDate, type OpDate } from '@/domain/schedule';
 import { cn } from '@/lib/utils';
-import { CELL_STYLE, type CellInfo } from './dayInfo';
+import { CELL_LETTER, CELL_STYLE, type CellInfo } from './dayInfo';
 
 const WEEKDAYS = ['D', 'S', 'T', 'Q', 'Q', 'S', 'S'];
 
@@ -66,7 +66,7 @@ const AnnualMonth: React.FC<AnnualMonthProps> = ({ year, month, cellAt, today, s
               data-code={c.code ?? ''}
             >
               <span>{i + 1}</span>
-              {c.code && <span className="mt-0.5 text-[8px] font-bold opacity-80">{c.code}</span>}
+              {c.code && <span className="mt-0.5 text-[8px] font-bold opacity-80">{CELL_LETTER[c.code]}</span>}
             </button>
           );
         })}

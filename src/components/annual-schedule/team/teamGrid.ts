@@ -6,7 +6,8 @@ import { assignmentFor, isBeforeCutoff, opDateToDate, parseFourByTwoKey, toOpDat
 import { shiftLabel, type ScheduleRef, type ShiftRow } from '@/services/shiftService';
 import { normalizeSearch } from '@/lib/textNormalize';
 import type { TeamMember } from '@/types/scheduleTeam';
-import { NONE, cellFor, type CellCode, type CellInfo } from '../dayInfo';
+import { vacationOn, type Vacation } from '@/types/vacation';
+import { NONE, cellFor, vacationCell, type CellCode, type CellInfo } from '../dayInfo';
 
 export interface TeamPerson {
   id: string;
@@ -18,6 +19,8 @@ export interface TeamPerson {
   ref: ScheduleRef | null;
   /** Grupo 4x2 da pessoa sem conta. */
   scheduleKey: string | null;
+  /** Períodos de férias da pessoa. */
+  vacations: Vacation[];
 }
 
 export interface TeamRow {
@@ -77,15 +80,21 @@ interface TeamUser {
   last_name: string | null;
 }
 
-/** Membros salvos → pessoas com nome e escala, na mesma ordem. */
-export const resolveMembers = <U extends TeamUser>(members: readonly TeamMember[], users: readonly U[], refOf: (user: U) => ScheduleRef): TeamPerson[] => {
+/** Membros salvos → pessoas com nome, escala e férias, na mesma ordem. */
+export const resolveMembers = <U extends TeamUser>(
+  members: readonly TeamMember[],
+  users: readonly U[],
+  refOf: (user: U) => ScheduleRef,
+  vacations: readonly Vacation[] = [],
+): TeamPerson[] => {
   const byId = new Map(users.map(u => [u.id, u]));
+  const vacationsOf = (id: string) => vacations.filter(v => v.personId === id);
   const people = members.map((m): TeamPerson => {
-    if (m.type === 'guest') return { id: m.id, name: m.name, shortName: '', kind: 'guest', ref: null, scheduleKey: m.scheduleKey };
+    if (m.type === 'guest') return { id: m.id, name: m.name, shortName: '', kind: 'guest', ref: null, scheduleKey: m.scheduleKey, vacations: vacationsOf(m.id) };
     const u = byId.get(m.userId);
-    if (!u) return { id: m.userId, name: REMOVED_NAME, shortName: '', kind: 'removed', ref: null, scheduleKey: null };
+    if (!u) return { id: m.userId, name: REMOVED_NAME, shortName: '', kind: 'removed', ref: null, scheduleKey: null, vacations: [] };
     const name = [u.first_name, u.last_name].filter(Boolean).join(' ').trim() || UNNAMED;
-    return { id: u.id, name, shortName: '', kind: 'user', ref: refOf(u), scheduleKey: null };
+    return { id: u.id, name, shortName: '', kind: 'user', ref: refOf(u), scheduleKey: null, vacations: vacationsOf(u.id) };
   });
   const short = shortNames(people.map(p => p.name));
   return people.map((p, i) => ({ ...p, shortName: short[i] }));
@@ -108,17 +117,26 @@ export const personScheduleLabel = (person: TeamPerson, date: OpDate): string =>
   return row?.schedule_key && parseFourByTwoKey(row.schedule_key) ? shortKeyLabel(row.schedule_key) : shiftLabel(row);
 };
 
-export const personCell = (person: TeamPerson, date: OpDate): CellInfo => {
+/** Escala normal da pessoa na data, sem considerar as férias. */
+const scheduleCell = (person: TeamPerson, date: OpDate): CellInfo => {
   if (person.scheduleKey) return cellFor(date, person.scheduleKey, null);
   // Sem turno na data: não usa o padrão 07:00–17:00 que a 6x1 assumia nos cálculos
   if (!rowOn(person, date)) return NONE;
   return cellFor(date, 'mine', person.ref);
 };
 
+/** O que a pessoa faz na data: férias valem sobre qualquer escala. */
+export const personCell = (person: TeamPerson, date: OpDate): CellInfo => {
+  const vacation = vacationOn(person.vacations, person.id, date);
+  return vacation ? vacationCell(vacation) : scheduleCell(person, date);
+};
+
 const buildDay = (date: OpDate, index: number, rows: readonly TeamRow[]): TeamDay => {
-  const bands: TeamDay['bands'] = { D: [], N: [], I: [], F: [], none: [] };
+  const bands: TeamDay['bands'] = { D: [], N: [], I: [], F: [], V: [], none: [] };
   for (const r of rows) bands[r.cells[index].code ?? 'none'].push(r.person);
-  const gaps = isBeforeCutoff(date) ? [] : (['D', 'N'] as const).filter(c => !bands[c].length);
+  // A cobertura segue a escala normal: quem está de férias conta como se estivesse trabalhando
+  const covered = new Set(rows.map(r => (r.cells[index].code === 'V' ? scheduleCell(r.person, date).code : r.cells[index].code)));
+  const gaps = isBeforeCutoff(date) ? [] : (['D', 'N'] as const).filter(c => !covered.has(c));
   return { date, bands, gaps };
 };
 

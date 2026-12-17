@@ -1,12 +1,12 @@
 import { format, parseISO } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
-import { Ban, CheckCircle, Info, Syringe, XCircle, type LucideIcon } from 'lucide-react';
+import { Ban, CheckCircle, Info, Palmtree, Syringe, XCircle, type LucideIcon } from 'lucide-react';
 import type { Apontamento } from '@/services/partListService';
 import { timesheetScheduleAt, type ScheduleRef } from '@/services/shiftService';
 
-export type StatusKey = 'Folga' | 'Falta' | 'Atestado' | 'Suspensao' | 'Outros';
+export type StatusKey = 'Folga' | 'Férias' | 'Falta' | 'Atestado' | 'Suspensao' | 'Outros';
 
-export const STATUS_KEYS: StatusKey[] = ['Folga', 'Falta', 'Atestado', 'Suspensao', 'Outros'];
+export const STATUS_KEYS: StatusKey[] = ['Folga', 'Férias', 'Falta', 'Atestado', 'Suspensao', 'Outros'];
 
 export const STATUS_MAP: Record<StatusKey, { icon: LucideIcon; color: string; bgColor: string; displayName: string }> = {
   Folga: {
@@ -14,6 +14,12 @@ export const STATUS_MAP: Record<StatusKey, { icon: LucideIcon; color: string; bg
     color: 'text-green-600 dark:text-green-400',
     bgColor: 'bg-green-50 dark:bg-green-900/20',
     displayName: 'Folga',
+  },
+  'Férias': {
+    icon: Palmtree,
+    color: 'text-violet-600 dark:text-violet-400',
+    bgColor: 'bg-violet-50 dark:bg-violet-900/20',
+    displayName: 'Férias',
   },
   Falta: {
     icon: XCircle,
@@ -97,18 +103,21 @@ export interface MonthSummaryData {
   totalMinutes: number;
   workedDays: number;
   folgas: number;
+  /** Dias de férias: não contam como folga nem como ausência. */
+  ferias: number;
   absences: number;
   breakdown: { Falta: number; Atestado: number; Suspensao: number };
 }
 
-/** Horas só com entrada e saída; ausências = Falta, Atestado e Suspensão; "Outros" não conta. */
+/** Horas só com entrada e saída; ausências = Falta, Atestado e Suspensão; férias têm contador próprio; "Outros" não conta. */
 export const summarizeMonth = (apontamentos: Apontamento[], monthYear: string): MonthSummaryData => {
-  const summary: MonthSummaryData = { totalMinutes: 0, workedDays: 0, folgas: 0, absences: 0, breakdown: { Falta: 0, Atestado: 0, Suspensao: 0 } };
+  const summary: MonthSummaryData = { totalMinutes: 0, workedDays: 0, folgas: 0, ferias: 0, absences: 0, breakdown: { Falta: 0, Atestado: 0, Suspensao: 0 } };
   for (const a of apontamentos) {
     if (!a.date.startsWith(monthYear)) continue;
     const key = getStatusKey(a.status);
     if (key) {
       if (key === 'Folga') summary.folgas++;
+      else if (key === 'Férias') summary.ferias++;
       else if (key !== 'Outros') {
         summary.absences++;
         summary.breakdown[key]++;

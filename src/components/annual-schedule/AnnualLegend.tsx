@@ -15,6 +15,7 @@ const AnnualLegend: React.FC<{ legacy?: boolean; className?: string }> = ({ lega
     <Item code="D" letter="D" label="Dia 07:00–19:00" />
     <Item code="N" letter="N" label="Noite 19:00–07:00" />
     <Item code="F" letter="F" label="Folga" />
+    <Item code="V" letter="Fé" label="Férias" />
     <Item code="none" label="Sem escala" />
     {legacy && (
       <span className="flex flex-wrap items-center gap-x-4 gap-y-2 border-l pl-4">

@@ -207,7 +207,7 @@ const DayEditSheet: React.FC<Props> = ({ day, apontamento, preset, hasShift, get
                     <Textarea
                       id="day-other"
                       rows={2}
-                      placeholder="Ex.: Férias, treinamento"
+                      placeholder="Ex.: Treinamento, curso"
                       value={draft.other}
                       onChange={e => setDraft(d => ({ ...d, other: e.target.value }))}
                     />

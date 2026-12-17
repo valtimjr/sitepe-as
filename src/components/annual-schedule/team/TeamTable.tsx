@@ -3,7 +3,7 @@ import { format } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
 import { opDateToDate, type OpDate } from '@/domain/schedule';
 import { cn } from '@/lib/utils';
-import { CELL_STYLE } from '../dayInfo';
+import { CELL_LETTER, CELL_STYLE } from '../dayInfo';
 import { GAP_LABEL, type TeamMonth } from './teamGrid';
 import { useScrollToToday } from './useScrollToToday';
 
@@ -88,7 +88,7 @@ const TeamTable: React.FC<TeamTableProps> = ({ data, highlight, today, onSelectD
                     title={exportMode ? undefined : `${cell.label}${cell.hours ? ` ${cell.hours}` : ''}`}
                     data-testid={exportMode ? undefined : `cell-${columns[i].date}`}
                   >
-                    {cell.code}
+                    {cell.code && CELL_LETTER[cell.code]}
                   </div>
                 </td>
               ))}

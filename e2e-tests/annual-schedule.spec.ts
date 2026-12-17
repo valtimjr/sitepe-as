@@ -103,6 +103,44 @@ test.describe('Escala Anual · logado', () => {
     await expect(mine).toContainText('(você)');
   });
 
+  test('férias aparecem em roxo na "Minha escala"', async ({ page }) => {
+    // Sessão e banco simulados: usuário no Grupo 3 com férias de 18 a 20/12/2026
+    const id = 'e2e-ferias';
+    await page.clock.setFixedTime(new Date('2026-12-16T12:00:00'));
+    await page.addInitScript(id => {
+      localStorage.setItem('welcome_notice_accepted', 'true');
+      localStorage.setItem('cookie_consent_given', 'true');
+      const user = { id, email: 'ferias@e2e.test' };
+      localStorage.setItem('autoboard_cached_session_v2', JSON.stringify({ access_token: 'e2e', user }));
+      localStorage.setItem('autoboard_cached_user_v2', JSON.stringify(user));
+      localStorage.setItem('autoboard_cached_profile_v2', JSON.stringify({ id, role: 'user', first_name: 'Ana', shift_code: 13 }));
+    }, id);
+    const shift = { id: 's3', name: 'Escala 12 dias · Grupo 3', ref_code: 13, entry_time: null, exit_time: null, company: 'usina_vale', schedule_key: '4x2-12d-g3' };
+    await page.route(/\/rest\/v1\/shifts(\?|$)/, route =>
+      route.fulfill({ json: route.request().headers()['accept']?.includes('vnd.pgrst.object') ? shift : [shift] }),
+    );
+    await page.route(/\/rest\/v1\/shift_assignments(\?|$)/, route =>
+      route.fulfill({ json: [{ id: 'a1', user_id: id, shift_ref_code: 13, valid_from: '2026-12-16', created_at: '2026-12-16T00:00:00Z', created_by: null }] }),
+    );
+    await page.route(/\/rest\/v1\/vacations(\?|$)/, route =>
+      route.fulfill({ json: [{ id: 'v1', person_id: id, user_id: id, starts_on: '2026-12-18', ends_on: '2026-12-20' }] }),
+    );
+
+    await page.goto('/usina_vale/escala');
+    await expect(page.getByTestId('escala-select')).toContainText('Minha escala', { timeout: 15000 });
+    await expect(page.getByTestId('escala-year')).toHaveText('2026');
+    await expect(page.getByTestId('day-2026-12-17')).toHaveAttribute('data-code', 'N');
+    for (const d of ['18', '19', '20']) await expect(page.getByTestId(`day-2026-12-${d}`)).toHaveAttribute('data-code', 'V');
+    await expect(page.getByTestId('day-2026-12-21')).not.toHaveAttribute('data-code', 'V');
+    await page.getByTestId('day-2026-12-19').click();
+    await expect(page.getByTestId('day-detail')).toContainText('Férias · 18/12 a 20/12');
+
+    // Escalas de grupo não mostram férias
+    await page.getByTestId('escala-select').click();
+    await page.getByTestId('escala-options').getByRole('option', { name: /Grupo 3 · Pessoa 3/ }).first().click();
+    await expect(page.getByTestId('day-2026-12-19')).not.toHaveAttribute('data-code', 'V');
+  });
+
   test('sem escala escolhida mostra o aviso', async ({ page }) => {
     test.setTimeout(90000);
     // Sem grupos 4x2 no banco a janela de escolha não aparece

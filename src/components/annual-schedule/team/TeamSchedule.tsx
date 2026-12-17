@@ -16,6 +16,7 @@ import {
 import { toOpDate, type OpDate } from '@/domain/schedule';
 import { buildScheduleRef } from '@/hooks/useShiftAssignments';
 import { useScheduleTeams, useTeamAssignments } from '@/hooks/useScheduleTeams';
+import { useVacations } from '@/hooks/useVacations';
 import type { TeamMember } from '@/types/scheduleTeam';
 import { showError, showSuccess } from '@/utils/toast';
 import AnnualLegend from '../AnnualLegend';
@@ -26,6 +27,7 @@ import TeamEditorSheet from './TeamEditorSheet';
 import TeamExportDialog, { type ExportPeriod } from './TeamExportDialog';
 import TeamTable from './TeamTable';
 import TeamToolbar, { monthLabel, type TeamView } from './TeamToolbar';
+import VacationDialog from './VacationDialog';
 import { buildTeamMonth, resolveMembers, uncoveredList, uncoveredText, type TeamMonth } from './teamGrid';
 
 const STORAGE_KEY = 'autoboard_escala_equipe';
@@ -68,6 +70,7 @@ const TeamSchedule: React.FC = () => {
   const [editor, setEditor] = useState<'new' | 'edit' | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
+  const [vacationsOpen, setVacationsOpen] = useState(false);
   const [progress, setProgress] = useState<{ current: number; total: number } | null>(null);
   const [exportPage, setExportPage] = useState<{ data: TeamMonth; view: TeamView } | null>(null);
   const exportRef = useRef<HTMLDivElement>(null);
@@ -79,12 +82,14 @@ const TeamSchedule: React.FC = () => {
     return (team?.members ?? []).flatMap(m => (m.type === 'user' && known.has(m.userId) ? [m.userId] : []));
   }, [team, data?.users]);
   const assignments = useTeamAssignments(userIds);
+  const personIds = useMemo(() => (team?.members ?? []).map(m => (m.type === 'user' ? m.userId : m.id)), [team]);
+  const vacations = useVacations(personIds);
 
   const people = useMemo(() => {
-    if (!data || !team || !assignments.rows) return null;
+    if (!data || !team || !assignments.rows || !vacations.list) return null;
     const rows = assignments.rows;
-    return resolveMembers(team.members, data.users, u => buildScheduleRef(rows.filter(r => r.user_id === u.id), data.shifts, u.shift_code));
-  }, [data, team, assignments.rows]);
+    return resolveMembers(team.members, data.users, u => buildScheduleRef(rows.filter(r => r.user_id === u.id), data.shifts, u.shift_code), vacations.list);
+  }, [data, team, assignments.rows, vacations.list]);
   const grid = useMemo(() => people && buildTeamMonth(people, year, month), [people, year, month]);
 
   const changePrefs = (patch: Partial<Prefs>) => {
@@ -187,11 +192,17 @@ const TeamSchedule: React.FC = () => {
             highlight={prefs.highlight}
             onHighlightChange={highlight => changePrefs({ highlight })}
             onExport={() => setExportOpen(true)}
+            onVacations={() => setVacationsOpen(true)}
             exportDisabled={!grid}
           />
 
-          {assignments.error ? (
-            <LoadError onRetry={assignments.reload} />
+          {assignments.error || vacations.error ? (
+            <LoadError
+              onRetry={() => {
+                if (assignments.error) assignments.reload();
+                if (vacations.error) vacations.reload();
+              }}
+            />
           ) : !grid ? (
             <Skeleton className="h-96 w-full rounded-none" data-testid="team-loading" />
           ) : (
@@ -210,6 +221,17 @@ const TeamSchedule: React.FC = () => {
               <View data={grid} highlight={prefs.highlight} today={today} onSelectDay={setSelected} />
               <TeamDayDetail data={grid} date={selected} onClose={() => setSelected(null)} />
             </>
+          )}
+
+          {people && vacations.list && (
+            <VacationDialog
+              open={vacationsOpen}
+              onOpenChange={setVacationsOpen}
+              people={people}
+              vacations={vacations.list}
+              today={today}
+              onChanged={vacations.reload}
+            />
           )}
 
           <TeamExportDialog open={exportOpen} onOpenChange={setExportOpen} monthLabel={monthLabel(year, month)} year={year} progress={progress} onExport={onExport} />

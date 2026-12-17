@@ -36,6 +36,11 @@ async function setup(page: Page) {
     route.fulfill({ json: wantsObject(route.request().headers()['accept']) ? SHIFT : [SHIFT] }),
   );
 
+  // Férias de 16 a 20/11
+  await page.route(/\/rest\/v1\/vacations(\?|$)/, route =>
+    route.fulfill({ json: [{ id: 'v1', person_id: 'e2e-user', user_id: 'e2e-user', starts_on: '2026-11-16', ends_on: '2026-11-20' }] }),
+  );
+
   const posts: Posted[] = [];
   await page.route(/\/rest\/v1\/monthly_apontamentos(\?|$)/, route => {
     const req = route.request();
@@ -151,6 +156,37 @@ test.describe('Apontamento de Horas no celular', () => {
     await expect
       .poll(() => posts.at(-1)?.data.find(d => d.date === '2026-11-12')?.status)
       .toBe('Outros: Treinamento NR10');
+  });
+
+  test('marca Férias à mão: conta em férias, não em folgas nem ausências', async ({ page }) => {
+    await openDay(page, '2026-11-10');
+    const sheet = page.getByTestId('day-edit-sheet');
+    await sheet.getByRole('radio', { name: 'Férias' }).click();
+    await sheet.getByRole('button', { name: 'Salvar' }).click();
+    await expect(sheet).toBeHidden();
+    await expect(card(page, '2026-11-10')).toContainText('Férias');
+    await expect(page.getByTestId('summary-ferias')).toHaveText('1');
+    await expect(page.getByTestId('summary-folgas')).toHaveText('1');
+    await expect(page.getByTestId('summary-absences')).toHaveText('2');
+    await expect.poll(() => posts.at(-1)?.data.find(d => d.date === '2026-11-10')?.status).toBe('Férias');
+  });
+
+  test('Gerar escala grava Férias nos dias de férias', async ({ page }) => {
+    await expect(page.getByTestId('summary-ferias')).toHaveCount(0);
+    await page.getByRole('button', { name: 'Mais ações' }).click();
+    const actions = page.getByTestId('timesheet-actions-sheet');
+    const before = posts.length;
+    await actions.getByRole('button', { name: 'Gerar escala' }).click();
+    await expect.poll(() => posts.length).toBeGreaterThan(before);
+    const data = posts.at(-1)!.data;
+    for (const d of ['16', '17', '18', '19', '20']) {
+      const day = data.find(a => a.date === `2026-11-${d}`);
+      expect(day).toMatchObject({ status: 'Férias' });
+      expect(day?.entry_time).toBeFalsy();
+    }
+    expect(data.find(a => a.date === '2026-11-21')?.status).not.toBe('Férias');
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('summary-ferias')).toHaveText('5');
   });
 
   test('fechar com alterações pede para descartar', async ({ page }) => {

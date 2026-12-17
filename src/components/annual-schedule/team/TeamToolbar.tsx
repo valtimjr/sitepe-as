@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { format } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
-import { Check, ChevronDown, ChevronLeft, ChevronRight, FileDown, Pencil, Plus, Trash2 } from 'lucide-react';
+import { Check, ChevronDown, ChevronLeft, ChevronRight, FileDown, Palmtree, Pencil, Plus, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
@@ -31,6 +31,8 @@ interface TeamToolbarProps {
   highlight: boolean;
   onHighlightChange: (on: boolean) => void;
   onExport: () => void;
+  onVacations: () => void;
+  /** Escala ainda carregando: desativa Exportar e Férias. */
   exportDisabled: boolean;
 }
 
@@ -85,9 +87,14 @@ const TeamToolbar: React.FC<TeamToolbarProps> = props => {
         <Button variant="outline" size="icon" className="rounded-none text-destructive" onClick={props.onDelete} aria-label="Excluir equipe">
           <Trash2 className="h-4 w-4" />
         </Button>
-        <Button variant="outline" className="w-full rounded-none sm:ml-auto sm:w-auto" onClick={props.onExport} disabled={props.exportDisabled} data-testid="team-export">
-          <FileDown className="mr-2 h-4 w-4" /> Exportar
-        </Button>
+        <div className="flex w-full gap-2 sm:ml-auto sm:w-auto">
+          <Button variant="outline" className="flex-1 rounded-none sm:flex-none" onClick={props.onVacations} disabled={props.exportDisabled} data-testid="team-vacations">
+            <Palmtree className="mr-2 h-4 w-4" /> Férias
+          </Button>
+          <Button variant="outline" className="flex-1 rounded-none sm:flex-none" onClick={props.onExport} disabled={props.exportDisabled} data-testid="team-export">
+            <FileDown className="mr-2 h-4 w-4" /> Exportar
+          </Button>
+        </div>
       </div>
 
       <div className="flex flex-wrap items-center gap-x-4 gap-y-3">

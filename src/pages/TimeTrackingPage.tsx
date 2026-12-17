@@ -308,6 +308,7 @@ const DesktopTimesheet: React.FC<DesktopProps> = ({ currentDate, onMonthChange, 
                                     </Button>
                                   </DropdownMenuTrigger>
                                   <DropdownMenuContent align="end">
+                                    <DropdownMenuItem onClick={() => setStatus(day, 'Férias')} disabled={!!statusInfo}>Férias</DropdownMenuItem>
                                     <DropdownMenuItem onClick={() => setStatus(day, 'Atestado')} disabled={!!statusInfo}>Atestado</DropdownMenuItem>
                                     <DropdownMenuItem onClick={() => setStatus(day, 'Falta')} disabled={!!statusInfo}>Falta</DropdownMenuItem>
                                     <DropdownMenuItem onClick={() => setStatus(day, 'Suspensao')} disabled={!!statusInfo}>Suspensão</DropdownMenuItem>

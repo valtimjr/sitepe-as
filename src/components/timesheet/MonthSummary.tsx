@@ -18,9 +18,9 @@ const Tile: React.FC<{ value: string | number; label: string; testId: string; is
   </>
 );
 
-/** Total de horas, dias trabalhados, folgas e ausências do mês. */
+/** Total de horas, dias trabalhados, folgas, férias (se houver) e ausências do mês. */
 const MonthSummary: React.FC<Props> = ({ summary, isLoading }) => (
-  <div className="grid grid-cols-4 gap-1.5" data-no-swipe data-testid="timesheet-summary">
+  <div className={cn('grid gap-1.5', summary.ferias > 0 ? 'grid-cols-5' : 'grid-cols-4')} data-no-swipe data-testid="timesheet-summary">
     <div className={tileClass}>
       <Tile value={formatDuration(summary.totalMinutes)} label="horas" testId="summary-hours" isLoading={isLoading} className="text-primary" />
     </div>
@@ -30,6 +30,11 @@ const MonthSummary: React.FC<Props> = ({ summary, isLoading }) => (
     <div className={tileClass}>
       <Tile value={summary.folgas} label="folgas" testId="summary-folgas" isLoading={isLoading} className="text-green-600 dark:text-green-400" />
     </div>
+    {summary.ferias > 0 && (
+      <div className={tileClass}>
+        <Tile value={summary.ferias} label="férias" testId="summary-ferias" isLoading={isLoading} className="text-violet-600 dark:text-violet-400" />
+      </div>
+    )}
     <Popover>
       <PopoverTrigger asChild>
         <button type="button" className={cn(tileClass, 'active:bg-muted')} aria-label="Ver ausências do mês">

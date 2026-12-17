@@ -5,7 +5,7 @@ import { cn } from '@/lib/utils';
 import { CELL_STYLE } from '../dayInfo';
 import type { BandRows, TeamDay } from './teamGrid';
 
-const BAND_LABEL = { D: 'Dia', N: 'Noite', I: 'Intermed.', F: 'Folga' } as const;
+const BAND_LABEL = { D: 'Dia', N: 'Noite', I: 'Intermed.', F: 'Folga', V: 'Férias' } as const;
 type Band = keyof typeof BAND_LABEL;
 
 /** Alturas fixas (px) para a Noite começar no mesmo ponto em todos os dias da semana. */
@@ -22,11 +22,11 @@ interface TeamDayCellProps {
   exportMode?: boolean;
 }
 
-/** Quadrado do dia: número no topo e as faixas Dia, Noite e Folga com um nome por linha. */
+/** Quadrado do dia: número no topo e as faixas Dia, Noite, Folga e Férias com um nome por linha. */
 const TeamDayCell: React.FC<TeamDayCellProps> = ({ day, rows, highlight, isToday, onSelect, exportMode }) => {
   const date = opDateToDate(day.date);
   // Dia e Noite sempre; as outras só quando há alguém
-  const bands = (['D', 'N', 'I', 'F'] as const).filter(b => b === 'D' || b === 'N' || day.bands[b].length);
+  const bands = (['D', 'N', 'I', 'F', 'V'] as const).filter(b => b === 'D' || b === 'N' || day.bands[b].length);
   const isGap = (b: Band) => highlight && (b === 'D' || b === 'N') && day.gaps.includes(b);
 
   const summary = bands

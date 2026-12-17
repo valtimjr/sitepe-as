@@ -11,7 +11,9 @@ import AnnualLegend from '@/components/annual-schedule/AnnualLegend';
 import MonthJumpBar, { scrollToMonth } from '@/components/annual-schedule/MonthJumpBar';
 import { selectionLabel } from '@/components/annual-schedule/ScheduleSelect';
 import { exportSchedule } from '@/components/annual-schedule/exportSchedule';
-import { cellFor, type Selection } from '@/components/annual-schedule/dayInfo';
+import { cellFor, vacationCell, type Selection } from '@/components/annual-schedule/dayInfo';
+import { useMyVacations } from '@/hooks/useVacations';
+import { vacationOn } from '@/types/vacation';
 import { showError } from '@/utils/toast';
 
 const STORAGE_KEY = 'autoboard_escala_selection';
@@ -37,6 +39,7 @@ const readStored = (): Stored | null => {
 const IndividualSchedule: React.FC = () => {
   const { user, profile, isLoading: sessionLoading } = useSession();
   const { ref, rowAt, loading } = useShiftAssignments();
+  const { vacations } = useMyVacations(user?.id);
   const isCompact = useIsCompact();
   const today = toOpDate(new Date());
   const [year, setYear] = useState(() => new Date().getFullYear());
@@ -75,7 +78,14 @@ const IndividualSchedule: React.FC = () => {
   }, [selection, isCompact, year]);
 
   const active = selection ?? DEFAULT_SELECTION;
-  const cellAt = useCallback((d: OpDate) => cellFor(d, active, ref), [active, ref]);
+  const cellAt = useCallback(
+    (d: OpDate) => {
+      // Férias só valem na escala da própria pessoa
+      const vacation = active === 'mine' && user ? vacationOn(vacations, user.id, d) : undefined;
+      return vacation ? vacationCell(vacation) : cellFor(d, active, ref);
+    },
+    [active, ref, vacations, user],
+  );
   const previewKey = active === 'mine' ? myKey : active;
   const previewFrom = today < SCHEDULE_CUTOFF ? SCHEDULE_CUTOFF : today;
   const hasLegacy = active === 'mine' && year <= 2026 && !!ref?.history.some(h => h.validFrom < SCHEDULE_CUTOFF && h.row);

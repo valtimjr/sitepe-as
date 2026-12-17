@@ -19,6 +19,7 @@ const SECTIONS = [
   { code: 'N', label: 'Noite' },
   { code: 'I', label: 'Intermediário' },
   { code: 'F', label: 'Folga' },
+  { code: 'V', label: 'Férias' },
   { code: 'none', label: 'Sem escala' },
 ] as const;
 
@@ -48,12 +49,14 @@ const TeamDayDetail: React.FC<{ data: TeamMonth; date: OpDate | null; onClose: (
                   <ul className="divide-y border border-t-0">
                     {day.bands[s.code].map(p => {
                       const { hours } = personCell(p, day.date);
+                      const info =
+                        s.code === 'V'
+                          ? [p.kind === 'guest' && 'Sem conta', `Férias de ${hours}`]
+                          : [p.kind === 'guest' && 'Sem conta', s.code !== 'none' && personScheduleLabel(p, day.date), hours];
                       return (
                         <li key={p.id} className="px-3 py-2 text-sm">
                           <p className="font-medium">{p.name}</p>
-                          <p className="text-xs text-muted-foreground">
-                            {[p.kind === 'guest' && 'Sem conta', s.code !== 'none' && personScheduleLabel(p, day.date), hours].filter(Boolean).join(' · ')}
-                          </p>
+                          <p className="text-xs text-muted-foreground">{info.filter(Boolean).join(' · ')}</p>
                         </li>
                       );
                     })}
