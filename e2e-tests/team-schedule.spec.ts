@@ -328,8 +328,15 @@ test.describe('Escala da equipe · celular', () => {
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     expect(overflow).toBeLessThanOrEqual(0);
 
-    // A Noite começa na mesma altura em toda a semana
-    const tops = await Promise.all(['16', '17', '18', '19'].map(async d => (await page.getByTestId(`team-day-2026-12-${d}`).getByTestId('band-N').boundingBox())!.y));
-    for (const y of tops) expect(Math.abs(y - tops[0])).toBeLessThan(1);
+    // Sem folga, Dia e Noite dividem o quadrado igualmente, sem sobrar faixa em branco
+    const noOff = page.getByTestId('team-day-2026-12-18');
+    const cell = (await noOff.boundingBox())!;
+    const dia = (await noOff.getByTestId('band-D').boundingBox())!;
+    const noite = (await noOff.getByTestId('band-N').boundingBox())!;
+    expect(Math.abs(dia.height - noite.height)).toBeLessThan(1);
+    expect(Math.abs(noite.y + noite.height - (cell.y + cell.height))).toBeLessThan(2);
+    // Com folga, a última faixa também chega ao fim do quadrado
+    const off = (await today.getByTestId('band-F').boundingBox())!;
+    expect(Math.abs(off.y + off.height - (box.y + box.height))).toBeLessThan(2);
   });
 });

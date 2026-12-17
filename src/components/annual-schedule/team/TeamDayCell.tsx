@@ -35,7 +35,7 @@ const TeamDayCell: React.FC<TeamDayCellProps> = ({ day, rows, highlight, isToday
 
   const content = (
     <>
-      <span className="block px-1.5 py-1 text-sm font-bold leading-none tabular-nums">{date.getDate()}</span>
+      <span className="block shrink-0 px-1.5 py-1 text-sm font-bold leading-none tabular-nums">{date.getDate()}</span>
       {bands.map(b => {
         const people = day.bands[b];
         const gap = isGap(b);
@@ -44,10 +44,11 @@ const TeamDayCell: React.FC<TeamDayCellProps> = ({ day, rows, highlight, isToday
           <span
             key={b}
             className={cn(
-              'block shrink-0 px-1.5 py-1 text-left',
+              'block px-1.5 py-1 text-left',
               gap ? 'bg-amber-100 text-amber-950 ring-2 ring-inset ring-amber-500' : CELL_STYLE[people.length ? b : 'none'],
             )}
-            style={{ minHeight: LABEL_H + LINE_H * reserved + PADDING }}
+            // As faixas dividem igualmente a altura do quadrado, sem sobrar espaço em branco
+            style={{ flex: '1 1 0', minHeight: LABEL_H + LINE_H * reserved + PADDING }}
             data-testid={exportMode ? undefined : `band-${b}`}
           >
             <span className="block text-[10px] font-bold uppercase opacity-80" style={{ lineHeight: `${LABEL_H}px` }}>
