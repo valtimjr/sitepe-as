@@ -54,6 +54,23 @@ const stack = (pages: HTMLCanvasElement[]) => {
  * `renderPage` monta a página no layout fixo de exportação e devolve o elemento a capturar.
  */
 export async function exportPages(kind: ExportKind, title: string, count: number, renderPage: (index: number) => Promise<HTMLElement>) {
+  const fix = document.createElement('style');
+  fix.textContent = FONT_METRICS_FIX;
+  document.head.appendChild(fix);
+  try {
+    await render(kind, title, count, renderPage);
+  } finally {
+    fix.remove();
+  }
+}
+
+/**
+ * O html2canvas mede a linha de base do texto com um <img> num div oculto no body. O `img { display: block }`
+ * do Tailwind tira a imagem da linha e o texto sai desenhado mais para baixo (letras fora do centro).
+ */
+const FONT_METRICS_FIX = 'body > div[style*="visibility: hidden"] > img { display: inline !important; }';
+
+async function render(kind: ExportKind, title: string, count: number, renderPage: (index: number) => Promise<HTMLElement>) {
   const { default: html2canvas } = await import('html2canvas');
   const name = exportFileName(title);
   // No JPG as páginas dividem a mesma imagem, então o limite vale para a soma
