@@ -20,11 +20,11 @@ import { useVacations } from '@/hooks/useVacations';
 import type { TeamMember } from '@/types/scheduleTeam';
 import { showError, showSuccess } from '@/utils/toast';
 import AnnualLegend from '../AnnualLegend';
-import { exportPages, type ExportKind } from '../exportSchedule';
+import { exportPackedPdf, exportPages } from '../exportSchedule';
 import TeamCalendar from './TeamCalendar';
 import TeamDayDetail from './TeamDayDetail';
 import TeamEditorSheet from './TeamEditorSheet';
-import TeamExportDialog, { type ExportPeriod } from './TeamExportDialog';
+import TeamExportDialog, { type ExportRequest } from './TeamExportDialog';
 import TeamTable from './TeamTable';
 import TeamToolbar, { monthLabel, type TeamView } from './TeamToolbar';
 import VacationDialog from './VacationDialog';
@@ -46,6 +46,17 @@ const readPrefs = (): Prefs => {
     return { teamId: null, view: 'calendar', highlight: true };
   }
 };
+
+/** O que fica montado fora da tela para a captura. */
+type ExportBlock =
+  /** Página inteira: título, legenda e o mês. */
+  | { type: 'page'; data: TeamMonth; view: TeamView }
+  /** Topo de uma página do PDF em tabela. */
+  | { type: 'header'; title: string; legacy: boolean }
+  /** Um mês do PDF em tabela, sem o título da página. */
+  | { type: 'month'; data: TeamMonth };
+
+const capitalize = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 const thisMonth = () => {
   const d = new Date();
@@ -72,7 +83,7 @@ const TeamSchedule: React.FC = () => {
   const [exportOpen, setExportOpen] = useState(false);
   const [vacationsOpen, setVacationsOpen] = useState(false);
   const [progress, setProgress] = useState<{ current: number; total: number } | null>(null);
-  const [exportPage, setExportPage] = useState<{ data: TeamMonth; view: TeamView } | null>(null);
+  const [exportPage, setExportPage] = useState<ExportBlock | null>(null);
   const exportRef = useRef<HTMLDivElement>(null);
   const today = toOpDate(new Date());
 
@@ -119,23 +130,36 @@ const TeamSchedule: React.FC = () => {
     }
   };
 
-  const onExport = async (period: ExportPeriod, kind: ExportKind) => {
+  const onExport = async ({ months, label, fileLabel, kind }: ExportRequest) => {
     if (!people || !team) return;
-    const months = period === 'year' ? Array.from({ length: 12 }, (_, i) => i) : [month];
-    const view: TeamView = period === 'year' && kind === 'jpg' ? 'table' : prefs.view;
-    const title = `Escala da equipe ${team.name} · ${period === 'year' ? year : monthLabel(year, month)}`;
-    setProgress({ current: 1, total: months.length });
-    try {
-      await exportPages(kind, title, months.length, async i => {
-        // Monta a página fora da tela e já atualiza o progresso
-        flushSync(() => {
-          setProgress({ current: i + 1, total: months.length });
-          setExportPage({ data: buildTeamMonth(people, year, months[i]), view });
-        });
-        // Deixa o navegador pintar o progresso antes da captura
-        await new Promise(r => setTimeout(r));
-        return exportRef.current!;
+    const grids = months.map(m => buildTeamMonth(people, m.year, m.month));
+    const total = grids.length;
+    const multi = total > 1;
+    const title = `Escala da equipe ${team.name} · ${label}`;
+    const fileTitle = `Escala da equipe ${team.name} · ${fileLabel}`;
+    // Monta o bloco fora da tela e espera o navegador pintar o progresso antes da captura
+    const mount = async (block: ExportBlock, current?: number) => {
+      flushSync(() => {
+        if (current) setProgress({ current, total });
+        setExportPage(block);
       });
+      await new Promise(r => setTimeout(r));
+      return exportRef.current!;
+    };
+    setProgress({ current: 1, total });
+    try {
+      if (kind === 'pdf' && multi && prefs.view === 'table') {
+        await exportPackedPdf(fileTitle, {
+          count: total,
+          renderBlock: i => mount({ type: 'month', data: grids[i] }, i + 1),
+          headerKey: indices => (indices.some(i => grids[i].legacy) ? 'legacy' : 'plain'),
+          renderHeader: key => mount({ type: 'header', title, legacy: key === 'legacy' }),
+        });
+      } else {
+        // JPG com vários meses sai em tabela; o PDF no calendário fica com um mês por página
+        const view: TeamView = multi && kind === 'jpg' ? 'table' : prefs.view;
+        await exportPages(kind, fileTitle, total, i => mount({ type: 'page', data: grids[i], view }, i + 1));
+      }
       setExportOpen(false);
     } catch (err) {
       console.error('Erro ao exportar escala da equipe:', err);
@@ -147,7 +171,7 @@ const TeamSchedule: React.FC = () => {
   };
 
   const View = prefs.view === 'table' ? TeamTable : TeamCalendar;
-  const ExportView = exportPage?.view === 'table' ? TeamTable : TeamCalendar;
+  const ExportView = exportPage?.type === 'page' && exportPage.view === 'table' ? TeamTable : TeamCalendar;
 
   return (
     <div className="space-y-4" data-testid="team-schedule">
@@ -234,7 +258,17 @@ const TeamSchedule: React.FC = () => {
             />
           )}
 
-          <TeamExportDialog open={exportOpen} onOpenChange={setExportOpen} monthLabel={monthLabel(year, month)} year={year} progress={progress} onExport={onExport} />
+          <TeamExportDialog
+            key={`${year}-${month}`}
+            open={exportOpen}
+            onOpenChange={setExportOpen}
+            monthLabel={monthLabel(year, month)}
+            year={year}
+            month={month}
+            view={prefs.view}
+            progress={progress}
+            onExport={onExport}
+          />
 
           <AlertDialog open={confirmDelete} onOpenChange={setConfirmDelete}>
             <AlertDialogContent>
@@ -251,16 +285,31 @@ const TeamSchedule: React.FC = () => {
 
           {exportPage && (
             <div className="pointer-events-none fixed left-[-10000px] top-0" aria-hidden="true">
-              <div ref={exportRef} className="w-[1600px] space-y-3 bg-white p-6 text-black">
-                <h2 className="font-heading text-xl font-extrabold">
-                  Escala da equipe {team.name} · {monthLabel(exportPage.data.year, exportPage.data.month)}
-                </h2>
-                <AnnualLegend legacy={exportPage.data.legacy} />
-                {prefs.highlight && exportPage.data.uncovered > 0 && (
-                  <p className="text-sm font-semibold">Sem cobertura: {uncoveredList(exportPage.data)}</p>
-                )}
-                <ExportView data={exportPage.data} highlight={prefs.highlight} exportMode />
-              </div>
+              {exportPage.type === 'page' ? (
+                <div ref={exportRef} className="w-[1600px] space-y-3 bg-white p-6 text-black">
+                  <h2 className="font-heading text-xl font-extrabold">
+                    Escala da equipe {team.name} · {monthLabel(exportPage.data.year, exportPage.data.month)}
+                  </h2>
+                  <AnnualLegend legacy={exportPage.data.legacy} />
+                  {prefs.highlight && exportPage.data.uncovered > 0 && (
+                    <p className="text-sm font-semibold">Sem cobertura: {uncoveredList(exportPage.data)}</p>
+                  )}
+                  <ExportView data={exportPage.data} highlight={prefs.highlight} exportMode />
+                </div>
+              ) : exportPage.type === 'header' ? (
+                <div ref={exportRef} className="w-[1600px] space-y-3 bg-white px-6 pt-2 text-black">
+                  <h2 className="font-heading text-xl font-extrabold">{exportPage.title}</h2>
+                  <AnnualLegend legacy={exportPage.legacy} />
+                </div>
+              ) : (
+                <div ref={exportRef} className="w-[1600px] space-y-2 bg-white px-6 text-black">
+                  <h3 className="font-heading text-lg font-bold">{capitalize(monthLabel(exportPage.data.year, exportPage.data.month))}</h3>
+                  {prefs.highlight && exportPage.data.uncovered > 0 && (
+                    <p className="text-sm font-semibold">Sem cobertura: {uncoveredList(exportPage.data)}</p>
+                  )}
+                  <TeamTable data={exportPage.data} highlight={prefs.highlight} exportMode />
+                </div>
+              )}
             </div>
           )}
         </>

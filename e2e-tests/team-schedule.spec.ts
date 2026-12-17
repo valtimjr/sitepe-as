@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { test, expect, type Page } from '@playwright/test';
 import { bandRowsByDay, buildTeamMonth, resolveMembers, shortNames, uncoveredList } from '../src/components/annual-schedule/team/teamGrid';
+import { monthsInRange, periodError, periodFileLabel, periodLabel, pickedMonths } from '../src/components/annual-schedule/team/teamExportPeriod';
 import { toOpDate } from '../src/domain/schedule';
 import { historyFromCurrentRow, type ScheduleRef } from '../src/services/shiftService';
 import { parseMembers, type TeamMember } from '../src/types/scheduleTeam';
@@ -91,6 +92,28 @@ test.describe('Escala da equipe · lógica', () => {
     expect(grid.rows[0].cells[19]).toMatchObject({ code: 'V', label: 'Férias', hours: '20/12 a 22/12' });
     expect(grid.uncovered).toBe(without.uncovered);
     expect(grid.days.map(d => d.gaps)).toEqual(without.days.map(d => d.gaps));
+  });
+
+  test('períodos personalizados: intervalo, meses avulsos, rótulo e limite', () => {
+    const range = monthsInRange({ year: 2026, month: 10 }, { year: 2027, month: 2 });
+    expect(range).toEqual([
+      { year: 2026, month: 10 },
+      { year: 2026, month: 11 },
+      { year: 2027, month: 0 },
+      { year: 2027, month: 1 },
+      { year: 2027, month: 2 },
+    ]);
+    expect(() => monthsInRange({ year: 2027, month: 2 }, { year: 2026, month: 10 })).toThrow('O fim não pode ser antes do início.');
+    expect(periodLabel(range)).toBe('nov/2026 a mar/2027');
+
+    const picked = pickedMonths(2026, [6, 0, 2]);
+    expect(periodLabel(picked)).toBe('jan, mar, jul 2026');
+    expect(periodFileLabel(picked)).toBe('jan, mar, jul 2026');
+    expect(periodFileLabel([{ year: 2026, month: 0 }, { year: 2027, month: 5 }])).toBe('meses personalizados');
+
+    expect(periodError(monthsInRange({ year: 2026, month: 0 }, { year: 2027, month: 11 }))).toBeNull();
+    expect(periodError(monthsInRange({ year: 2026, month: 0 }, { year: 2028, month: 0 }))).toMatch(/no máximo 24 meses/);
+    expect(periodError([])).not.toBeNull();
   });
 
   test('members inválidos do banco são ignorados', () => {
@@ -412,6 +435,71 @@ test.describe('Escala da equipe · computador', () => {
     expect(file.suggestedFilename()).toBe('Escala_da_equipe_Eletrica_2026.pdf');
     const content = (await readFile(await file.path())).toString('latin1');
     expect(content.match(/\/Type\s*\/Page(?!s)/g)).toHaveLength(12);
+  });
+
+  test('na tabela, o PDF do ano agrupa vários meses por página', async ({ page }) => {
+    test.setTimeout(120_000);
+    await setup(page, { teams: [ELETRICA] });
+    await page.goto(URL_TEAM);
+    await page.getByRole('radio', { name: 'Tabela' }).click();
+
+    await page.getByTestId('team-export').click();
+    const dialog = page.getByTestId('team-export-dialog');
+    await dialog.getByRole('radio', { name: 'Ano inteiro (2026)' }).click();
+    await expect(dialog.getByTestId('team-export-help')).toHaveText('Os meses são agrupados para caber o máximo em cada página.');
+    const pdf = page.waitForEvent('download', { timeout: 90_000 });
+    await dialog.getByTestId('team-export-confirm').click();
+    const file = await pdf;
+    expect(file.suggestedFilename()).toBe('Escala_da_equipe_Eletrica_2026.pdf');
+    const pages = (await readFile(await file.path())).toString('latin1').match(/\/Type\s*\/Page(?!s)/g) ?? [];
+    expect(pages.length).toBeGreaterThanOrEqual(1);
+    expect(pages.length).toBeLessThan(12);
+  });
+
+  test('período personalizado: validação, intervalo em PDF e meses avulsos em JPG', async ({ page }) => {
+    test.setTimeout(120_000);
+    await setup(page, { teams: [ELETRICA] });
+    await page.goto(URL_TEAM);
+    await page.getByRole('radio', { name: 'Tabela' }).click();
+
+    await page.getByTestId('team-export').click();
+    const dialog = page.getByTestId('team-export-dialog');
+    const confirm = dialog.getByTestId('team-export-confirm');
+    await dialog.getByRole('radio', { name: 'Personalizado' }).click();
+    await expect(dialog.getByTestId('team-export-summary')).toHaveText('1 mês · dez/2026');
+
+    // Intervalo invertido
+    await dialog.getByLabel('Mês (De)').selectOption({ label: 'novembro' });
+    await dialog.getByLabel('Ano (De)').selectOption('2027');
+    await expect(dialog.getByTestId('team-export-error')).toHaveText('O fim não pode ser antes do início.');
+    await expect(confirm).toBeDisabled();
+
+    // nov/2026 a mar/2027
+    await dialog.getByLabel('Ano (De)').selectOption('2026');
+    await dialog.getByLabel('Mês (Até)').selectOption({ label: 'março' });
+    await dialog.getByLabel('Ano (Até)').selectOption('2027');
+    await expect(dialog.getByTestId('team-export-summary')).toHaveText('5 meses · nov/2026 a mar/2027');
+    const pdf = page.waitForEvent('download', { timeout: 90_000 });
+    await confirm.click();
+    const file = await pdf;
+    expect(file.suggestedFilename()).toBe('Escala_da_equipe_Eletrica_nov_2026_a_mar_2027.pdf');
+    expect((await readFile(await file.path())).toString('latin1').match(/\/Type\s*\/Page(?!s)/g)?.length).toBeGreaterThanOrEqual(1);
+    await expect(dialog).toBeHidden();
+
+    // Meses avulsos: jan, mar e jul de 2026, em JPG
+    await page.getByTestId('team-export').click();
+    await dialog.getByRole('radio', { name: 'Meses avulsos' }).click();
+    await expect(confirm).toBeDisabled();
+    await dialog.getByRole('button', { name: 'Ano anterior' }).click();
+    await expect(dialog.getByTestId('team-export-pick-year')).toHaveText('2025');
+    await dialog.getByRole('button', { name: 'Próximo ano' }).click();
+    for (const m of ['jan', 'mar', 'jul']) await dialog.getByRole('button', { name: m, exact: true }).click();
+    await expect(dialog.getByTestId('team-export-summary')).toHaveText('3 meses · jan, mar, jul 2026');
+    await dialog.getByRole('radio', { name: 'JPG' }).click();
+    await expect(dialog.getByTestId('team-export-help')).toHaveText('Uma imagem longa com os meses em tabela.');
+    const jpg = page.waitForEvent('download', { timeout: 90_000 });
+    await confirm.click();
+    expect((await jpg).suggestedFilename()).toBe('Escala_da_equipe_Eletrica_jan_mar_jul_2026.jpg');
   });
 
   for (const role of ['user', null] as const) {

@@ -53,12 +53,15 @@ const stack = (pages: HTMLCanvasElement[]) => {
  * Exporta uma ou mais páginas: PDF A4 paisagem (uma folha por página) ou um JPG com todas empilhadas.
  * `renderPage` monta a página no layout fixo de exportação e devolve o elemento a capturar.
  */
-export async function exportPages(kind: ExportKind, title: string, count: number, renderPage: (index: number) => Promise<HTMLElement>) {
+export const exportPages = (kind: ExportKind, title: string, count: number, renderPage: (index: number) => Promise<HTMLElement>) =>
+  withFontFix(() => render(kind, title, count, renderPage));
+
+async function withFontFix(run: () => Promise<void>) {
   const fix = document.createElement('style');
   fix.textContent = FONT_METRICS_FIX;
   document.head.appendChild(fix);
   try {
-    await render(kind, title, count, renderPage);
+    await run();
   } finally {
     fix.remove();
   }
@@ -102,6 +105,75 @@ async function render(kind: ExportKind, title: string, count: number, renderPage
     canvas.width = 0;
   }
   doc.save(`${name}.pdf`);
+}
+
+interface Shot {
+  image: string;
+  /** Altura em mm, com a largura útil da página. */
+  h: number;
+}
+
+export interface PackedPdfSource {
+  /** Nº de blocos (meses). */
+  count: number;
+  /** Monta o bloco fora da tela. Todos os blocos e cabeçalhos devem ter a mesma largura. */
+  renderBlock: (index: number) => Promise<HTMLElement>;
+  /** Variante do cabeçalho de uma página com estes blocos (ex.: com ou sem a legenda da 6x1). */
+  headerKey: (indices: number[]) => string;
+  renderHeader: (key: string) => Promise<HTMLElement>;
+}
+
+/**
+ * PDF A4 paisagem com vários blocos por página: o cabeçalho uma vez no topo e os blocos empilhados
+ * enquanto couberem inteiros. Todos ocupam a largura útil, então o texto tem o mesmo tamanho em todas as páginas.
+ */
+export const exportPackedPdf = (title: string, source: PackedPdfSource) => withFontFix(() => renderPacked(title, source));
+
+async function renderPacked(title: string, { count, renderBlock, headerKey, renderHeader }: PackedPdfSource) {
+  const [{ default: html2canvas }, { default: jsPDF }] = await Promise.all([import('html2canvas'), import('jspdf')]);
+  const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
+  const pageW = doc.internal.pageSize.getWidth();
+  const pageH = doc.internal.pageSize.getHeight();
+  const margin = 8;
+  const gap = 4;
+  const usableW = pageW - margin * 2;
+  const usableH = pageH - margin * 2;
+
+  // Guarda só o JPEG de cada captura e libera o canvas na hora
+  const shoot = async (el: HTMLElement): Promise<Shot> => {
+    const canvas = await html2canvas(el, { scale: fitScale(el.offsetWidth, el.offsetHeight, 2), backgroundColor: '#ffffff', useCORS: true });
+    const shot = { image: toJpeg(canvas), h: (canvas.height * usableW) / canvas.width };
+    canvas.width = 0;
+    return shot;
+  };
+
+  const blocks: Shot[] = [];
+  for (let i = 0; i < count; i++) blocks.push(await shoot(await renderBlock(i)));
+  const headers = new Map<string, Shot>();
+  const header = async (indices: number[]) => {
+    const key = headerKey(indices);
+    if (!headers.has(key)) headers.set(key, await shoot(await renderHeader(key)));
+    return headers.get(key)!;
+  };
+  const height = (head: Shot, indices: number[]) => head.h + indices.reduce((sum, i) => sum + gap + blocks[i].h, 0);
+
+  let next = 0;
+  while (next < count) {
+    const page = [next++];
+    while (next < count && height(await header([...page, next]), [...page, next]) <= usableH) page.push(next++);
+    const head = await header(page);
+    // Um bloco sozinho maior que a página é reduzido para caber, centralizado
+    const k = Math.min(1, usableH / height(head, page));
+    const w = usableW * k;
+    const x = (pageW - w) / 2;
+    if (page[0] > 0) doc.addPage('a4', 'landscape');
+    let y = margin;
+    for (const shot of [head, ...page.map(i => blocks[i])]) {
+      doc.addImage(shot.image, 'JPEG', x, y, w, shot.h * k);
+      y += (shot.h + gap) * k;
+    }
+  }
+  doc.save(`${exportFileName(title)}.pdf`);
 }
 
 /** Captura o elemento (já montado no layout fixo de exportação) e baixa como PDF (A4 paisagem) ou JPG. */
