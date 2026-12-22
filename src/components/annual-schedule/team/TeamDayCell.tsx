@@ -3,6 +3,7 @@ import { format } from 'date-fns';
 import { opDateToDate } from '@/domain/schedule';
 import { cn } from '@/lib/utils';
 import { CELL_STYLE } from '../dayInfo';
+import ChangeMark from './ChangeMark';
 import type { BandRows, TeamDay } from './teamGrid';
 
 const BAND_LABEL = { D: 'Dia', N: 'Noite', I: 'Intermed.', F: 'Folga', V: 'Férias' } as const;
@@ -61,6 +62,7 @@ const TeamDayCell: React.FC<TeamDayCellProps> = ({ day, rows, highlight, isToday
                 style={{ lineHeight: `${LINE_H}px` }}
               >
                 {p.shortName}
+                {day.changed.has(p.id) && <ChangeMark exportMode={exportMode} className="ml-0.5 text-[10px]" />}
               </span>
             ))}
             {!people.length && (

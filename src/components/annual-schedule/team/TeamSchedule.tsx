@@ -14,21 +14,25 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
 import { toOpDate, type OpDate } from '@/domain/schedule';
-import { buildScheduleRef } from '@/hooks/useShiftAssignments';
+import { buildScheduleRef, invalidateShiftAssignments } from '@/hooks/useShiftAssignments';
 import { useScheduleTeams, useTeamAssignments } from '@/hooks/useScheduleTeams';
 import { useVacations } from '@/hooks/useVacations';
+import { supabase } from '@/integrations/supabase/client';
+import { setGuestSchedules } from '@/services/scheduleTeamService';
+import type { ShiftRow } from '@/services/shiftService';
 import type { TeamMember } from '@/types/scheduleTeam';
 import { showError, showSuccess } from '@/utils/toast';
 import AnnualLegend from '../AnnualLegend';
 import { exportPackedPdf, exportPages } from '../exportSchedule';
 import TeamCalendar from './TeamCalendar';
 import TeamDayDetail from './TeamDayDetail';
-import TeamEditorSheet from './TeamEditorSheet';
+import TeamEditorSheet, { type GuestChangeSync } from './TeamEditorSheet';
 import TeamExportDialog, { type ExportRequest } from './TeamExportDialog';
+import TeamScheduleChangeDialog from './TeamScheduleChangeDialog';
 import TeamTable from './TeamTable';
 import TeamToolbar, { monthLabel, type TeamView } from './TeamToolbar';
 import VacationDialog from './VacationDialog';
-import { buildTeamMonth, resolveMembers, uncoveredList, uncoveredText, type TeamMonth } from './teamGrid';
+import { buildTeamMonth, dmy, joinNames, resolveMembers, uncoveredList, uncoveredText, type SchedulePick, type TeamMonth } from './teamGrid';
 
 const STORAGE_KEY = 'autoboard_escala_equipe';
 
@@ -74,7 +78,7 @@ const LoadError: React.FC<{ onRetry: () => void }> = ({ onRetry }) => (
 
 /** Escala da equipe: só para admin e moderador. */
 const TeamSchedule: React.FC = () => {
-  const { data, error, reload, save, remove } = useScheduleTeams();
+  const { data, error, reload, save, put, remove } = useScheduleTeams();
   const [prefs, setPrefs] = useState(readPrefs);
   const [{ year, month }, setMonth] = useState(thisMonth);
   const [selected, setSelected] = useState<OpDate | null>(null);
@@ -82,6 +86,9 @@ const TeamSchedule: React.FC = () => {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
   const [vacationsOpen, setVacationsOpen] = useState(false);
+  const [changeOpen, setChangeOpen] = useState(false);
+  const [changeFocus, setChangeFocus] = useState<string | null>(null);
+  const [guestChange, setGuestChange] = useState<GuestChangeSync | null>(null);
   const [progress, setProgress] = useState<{ current: number; total: number } | null>(null);
   const [exportPage, setExportPage] = useState<ExportBlock | null>(null);
   const exportRef = useRef<HTMLDivElement>(null);
@@ -117,6 +124,45 @@ const TeamSchedule: React.FC = () => {
   const onSave = async (values: { id?: string; name: string; members: TeamMember[] }) => {
     const saved = await save(values);
     changePrefs({ teamId: saved.id });
+  };
+
+  const openChange = (focusId: string | null) => {
+    setChangeFocus(focusId);
+    setChangeOpen(true);
+  };
+
+  const onScheduleChange = async (date: OpDate, picks: Record<string, SchedulePick>) => {
+    if (!team || !people) return;
+    const guestPicks: Record<string, string> = {};
+    const userPicks: Array<{ id: string; row: ShiftRow | null }> = [];
+    for (const [id, pick] of Object.entries(picks)) {
+      if ('scheduleKey' in pick) guestPicks[id] = pick.scheduleKey;
+      else userPicks.push({ id, row: pick.row });
+    }
+    const names = people.filter(p => picks[p.id]).map(p => p.shortName);
+    try {
+      for (const { id, row } of userPicks) {
+        const { error } = await supabase.rpc('admin_set_user_schedule', {
+          p_user_id: id,
+          p_ref_code: row?.ref_code == null ? null : Number(row.ref_code),
+          p_valid_from: date,
+        });
+        if (error) throw error;
+        invalidateShiftAssignments(id);
+      }
+      if (userPicks.length) assignments.reload();
+      if (Object.keys(guestPicks).length) {
+        put(await setGuestSchedules(team.id, date, guestPicks));
+        setGuestChange({ validFrom: date, picks: guestPicks });
+      }
+      showSuccess(`Escala de ${joinNames(names)} trocada a partir de ${dmy(date)}`);
+    } catch (err: any) {
+      console.error('Erro ao trocar escala:', err);
+      // O que já foi gravado aparece na tela
+      if (userPicks.length) assignments.reload();
+      showError('Não foi possível trocar a escala. ' + (err?.message ?? ''));
+      throw err;
+    }
   };
 
   const onDelete = async () => {
@@ -170,7 +216,6 @@ const TeamSchedule: React.FC = () => {
     }
   };
 
-  const View = prefs.view === 'table' ? TeamTable : TeamCalendar;
   const ExportView = exportPage?.type === 'page' && exportPage.view === 'table' ? TeamTable : TeamCalendar;
 
   return (
@@ -217,6 +262,7 @@ const TeamSchedule: React.FC = () => {
             onHighlightChange={highlight => changePrefs({ highlight })}
             onExport={() => setExportOpen(true)}
             onVacations={() => setVacationsOpen(true)}
+            onChangeSchedule={() => openChange(null)}
             exportDisabled={!grid}
           />
 
@@ -241,8 +287,12 @@ const TeamSchedule: React.FC = () => {
                   <AlertTriangle className="h-4 w-4 shrink-0" /> {uncoveredText(grid.uncovered)}
                 </p>
               )}
-              <AnnualLegend legacy={grid.legacy} />
-              <View data={grid} highlight={prefs.highlight} today={today} onSelectDay={setSelected} />
+              <AnnualLegend legacy={grid.legacy} changes />
+              {prefs.view === 'table' ? (
+                <TeamTable data={grid} highlight={prefs.highlight} today={today} onSelectDay={setSelected} onSelectPerson={openChange} />
+              ) : (
+                <TeamCalendar data={grid} highlight={prefs.highlight} today={today} onSelectDay={setSelected} />
+              )}
               <TeamDayDetail data={grid} date={selected} onClose={() => setSelected(null)} />
             </>
           )}
@@ -255,6 +305,18 @@ const TeamSchedule: React.FC = () => {
               vacations={vacations.list}
               today={today}
               onChanged={vacations.reload}
+            />
+          )}
+
+          {people && (
+            <TeamScheduleChangeDialog
+              open={changeOpen}
+              onOpenChange={setChangeOpen}
+              people={people}
+              shifts={data.shifts}
+              focusId={changeFocus}
+              today={today}
+              onSave={onScheduleChange}
             />
           )}
 
@@ -290,7 +352,7 @@ const TeamSchedule: React.FC = () => {
                   <h2 className="font-heading text-xl font-extrabold">
                     Escala da equipe {team.name} · {monthLabel(exportPage.data.year, exportPage.data.month)}
                   </h2>
-                  <AnnualLegend legacy={exportPage.data.legacy} />
+                  <AnnualLegend legacy={exportPage.data.legacy} changes />
                   {prefs.highlight && exportPage.data.uncovered > 0 && (
                     <p className="text-sm font-semibold">Sem cobertura: {uncoveredList(exportPage.data)}</p>
                   )}
@@ -299,7 +361,7 @@ const TeamSchedule: React.FC = () => {
               ) : exportPage.type === 'header' ? (
                 <div ref={exportRef} className="w-[1600px] space-y-3 bg-white px-6 pt-2 text-black">
                   <h2 className="font-heading text-xl font-extrabold">{exportPage.title}</h2>
-                  <AnnualLegend legacy={exportPage.legacy} />
+                  <AnnualLegend legacy={exportPage.legacy} changes />
                 </div>
               ) : (
                 <div ref={exportRef} className="w-[1600px] space-y-2 bg-white px-6 text-black">
@@ -324,6 +386,8 @@ const TeamSchedule: React.FC = () => {
           shifts={data.shifts}
           onSave={onSave}
           onClose={() => setEditor(null)}
+          onChangeSchedule={people ? openChange : undefined}
+          guestChange={guestChange}
         />
       )}
     </div>

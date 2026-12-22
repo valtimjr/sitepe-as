@@ -4,6 +4,7 @@ import { ptBR } from 'date-fns/locale';
 import { opDateToDate, type OpDate } from '@/domain/schedule';
 import { cn } from '@/lib/utils';
 import { CELL_LETTER, CELL_STYLE } from '../dayInfo';
+import ChangeMark, { changeTitle } from './ChangeMark';
 import { GAP_LABEL, type TeamMonth } from './teamGrid';
 import { useScrollToToday } from './useScrollToToday';
 
@@ -15,11 +16,13 @@ interface TeamTableProps {
   highlight: boolean;
   today?: OpDate;
   onSelectDay?: (date: OpDate) => void;
+  /** Toque no nome: abre a troca de escala da pessoa. */
+  onSelectPerson?: (personId: string) => void;
   exportMode?: boolean;
 }
 
 /** Pessoa × dia, com a coluna dos nomes fixa. */
-const TeamTable: React.FC<TeamTableProps> = ({ data, highlight, today, onSelectDay, exportMode }) => {
+const TeamTable: React.FC<TeamTableProps> = ({ data, highlight, today, onSelectDay, onSelectPerson, exportMode }) => {
   const scrollRef = useScrollToToday(`${data.year}-${data.month}`, NAME_W);
   const nameWidth = exportMode ? 260 : NAME_W;
 
@@ -72,26 +75,54 @@ const TeamTable: React.FC<TeamTableProps> = ({ data, highlight, today, onSelectD
             <tr key={r.person.id} data-testid={exportMode ? undefined : 'team-row'}>
               <th
                 scope="row"
-                className={cn('border-b border-r bg-card px-2 py-1 text-left font-normal', !exportMode && 'sticky left-0 z-10')}
+                className={cn('border-b border-r bg-card p-0 text-left font-normal', !exportMode && 'sticky left-0 z-10')}
                 style={{ width: nameWidth, minWidth: nameWidth, maxWidth: nameWidth }}
               >
-                <span className={cn('block font-semibold leading-5', !exportMode && 'truncate')}>{r.person.name}</span>
-                <span className="block text-[10px] leading-4 text-muted-foreground">
-                  {r.person.kind === 'guest' && 'Sem conta · '}
-                  {r.scheduleLabel}
-                </span>
+                {(() => {
+                  const content = (
+                    <>
+                      <span className={cn('block font-semibold leading-5', !exportMode && 'truncate')}>{r.person.name}</span>
+                      <span className="block text-[10px] leading-4 text-muted-foreground">
+                        {r.person.kind === 'guest' && 'Sem conta · '}
+                        {r.scheduleLabel}
+                      </span>
+                    </>
+                  );
+                  if (exportMode || !onSelectPerson || r.person.kind === 'removed') return <div className="px-2 py-1">{content}</div>;
+                  return (
+                    <button
+                      type="button"
+                      className="block w-full px-2 py-1 text-left can-hover:hover:bg-accent"
+                      onClick={() => onSelectPerson(r.person.id)}
+                      aria-label={`Trocar escala de ${r.person.name}`}
+                      data-testid="team-row-name"
+                    >
+                      {content}
+                    </button>
+                  );
+                })()}
               </th>
-              {r.cells.map((cell, i) => (
-                <td key={columns[i].date} className={cn('border-b p-0.5', columns[i].className)}>
-                  <div
-                    className={cn('flex h-8 items-center justify-center font-bold', cell.code && CELL_STYLE[cell.code])}
-                    title={exportMode ? undefined : `${cell.label}${cell.hours ? ` ${cell.hours}` : ''}`}
-                    data-testid={exportMode ? undefined : `cell-${columns[i].date}`}
-                  >
-                    {cell.code && CELL_LETTER[cell.code]}
-                  </div>
-                </td>
-              ))}
+              {r.cells.map((cell, i) => {
+                const change = r.changes.find(c => c.index === i);
+                const base = `${cell.label}${cell.hours ? ` ${cell.hours}` : ''}`;
+                return (
+                  <td key={columns[i].date} className={cn('border-b p-0.5', columns[i].className)}>
+                    <div
+                      className={cn(
+                        'relative flex h-8 items-center justify-center font-bold',
+                        cell.code && CELL_STYLE[cell.code],
+                        change && 'border-l-4 border-l-foreground',
+                      )}
+                      title={exportMode ? undefined : change ? `${base}. ${changeTitle(change)}` : base}
+                      data-testid={exportMode ? undefined : `cell-${columns[i].date}`}
+                      data-change={change ? 'true' : undefined}
+                    >
+                      {cell.code && CELL_LETTER[cell.code]}
+                      {change && <ChangeMark exportMode={exportMode} className="absolute right-0.5 top-0 text-[9px] leading-3" />}
+                    </div>
+                  </td>
+                );
+              })}
             </tr>
           ))}
         </tbody>

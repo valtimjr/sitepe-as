@@ -46,9 +46,14 @@ export const useScheduleTeams = () => {
     };
   }, [company, tick]);
 
+  /** Coloca na lista a equipe já gravada no banco. */
+  const put = useCallback((saved: ScheduleTeam) => {
+    setData(d => d && { ...d, teams: sortTeams([...d.teams.filter(t => t.id !== saved.id), saved]) });
+  }, []);
+
   const save = async (team: { id?: string; name: string; members: TeamMember[] }) => {
     const saved = await saveScheduleTeam(company, team);
-    setData(d => d && { ...d, teams: sortTeams([...d.teams.filter(t => t.id !== saved.id), saved]) });
+    put(saved);
     return saved;
   };
 
@@ -59,7 +64,7 @@ export const useScheduleTeams = () => {
 
   const reload = useCallback(() => setTick(t => t + 1), []);
 
-  return { data, error, reload, save, remove };
+  return { data, error, reload, save, put, remove };
 };
 
 /** Histórico de turnos de vários usuários numa consulta só. `rows` é `null` enquanto carrega. */

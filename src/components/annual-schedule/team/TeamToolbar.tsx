@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { format } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
-import { Check, ChevronDown, ChevronLeft, ChevronRight, FileDown, Palmtree, Pencil, Plus, Trash2 } from 'lucide-react';
+import { Check, ChevronDown, ChevronLeft, ChevronRight, FileDown, Palmtree, Pencil, Plus, Repeat, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
@@ -32,7 +32,8 @@ interface TeamToolbarProps {
   onHighlightChange: (on: boolean) => void;
   onExport: () => void;
   onVacations: () => void;
-  /** Escala ainda carregando: desativa Exportar e Férias. */
+  onChangeSchedule: () => void;
+  /** Escala ainda carregando: desativa Trocar escala, Exportar e Férias. */
   exportDisabled: boolean;
 }
 
@@ -88,6 +89,18 @@ const TeamToolbar: React.FC<TeamToolbarProps> = props => {
           <Trash2 className="h-4 w-4" />
         </Button>
         <div className="flex w-full gap-2 sm:ml-auto sm:w-auto">
+          <Button
+            variant="outline"
+            className="flex-1 rounded-none sm:flex-none"
+            onClick={props.onChangeSchedule}
+            disabled={props.exportDisabled}
+            aria-label="Trocar escala"
+            data-testid="team-change-schedule"
+          >
+            {/* No celular o rótulo curto cabe ao lado de Férias e Exportar */}
+            <Repeat className="mr-2 h-4 w-4" /> <span className="sm:hidden">Escala</span>
+            <span className="hidden sm:inline">Trocar escala</span>
+          </Button>
           <Button variant="outline" className="flex-1 rounded-none sm:flex-none" onClick={props.onVacations} disabled={props.exportDisabled} data-testid="team-vacations">
             <Palmtree className="mr-2 h-4 w-4" /> Férias
           </Button>

@@ -1,5 +1,5 @@
 import { supabase } from '@/integrations/supabase/client';
-import { parseMembers, type ScheduleTeam, type TeamMember } from '@/types/scheduleTeam';
+import { parseMembers, withGuestChange, type ScheduleTeam, type TeamMember } from '@/types/scheduleTeam';
 
 const COLUMNS = 'id, name, members';
 
@@ -25,6 +25,23 @@ export const saveScheduleTeam = async (company: string, team: { id?: string; nam
   if (error) throw error;
   if (!data?.length) throw new Error('Esta equipe não existe mais. Outra pessoa pode ter excluído.');
   return toTeam(data[0]);
+};
+
+/**
+ * Troca o grupo de pessoas sem conta a partir de `validFrom` (a mesma data substitui).
+ * Relê a equipe do banco antes de gravar para não apagar mudanças de outra pessoa.
+ */
+export const setGuestSchedules = async (teamId: string, validFrom: string, picks: Readonly<Record<string, string>>): Promise<ScheduleTeam> => {
+  const { data, error } = await supabase.from('schedule_teams').select(COLUMNS).eq('id', teamId);
+  if (error) throw error;
+  const row = data?.find(r => r.id === teamId);
+  if (!row) throw new Error('Esta equipe não existe mais. Outra pessoa pode ter excluído.');
+  const team = toTeam(row);
+  const members = team.members.map(m => (m.type === 'guest' && picks[m.id] ? withGuestChange(m, validFrom, picks[m.id]) : m));
+  const { data: saved, error: saveError } = await supabase.from('schedule_teams').update({ members }).eq('id', teamId).select(COLUMNS);
+  if (saveError) throw saveError;
+  if (!saved?.length) throw new Error('Esta equipe não existe mais. Outra pessoa pode ter excluído.');
+  return toTeam(saved[0]);
 };
 
 export const deleteScheduleTeam = async (id: string): Promise<void> => {

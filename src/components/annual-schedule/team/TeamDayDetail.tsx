@@ -57,6 +57,11 @@ const TeamDayDetail: React.FC<{ data: TeamMonth; date: OpDate | null; onClose: (
                         <li key={p.id} className="px-3 py-2 text-sm">
                           <p className="font-medium">{p.name}</p>
                           <p className="text-xs text-muted-foreground">{info.filter(Boolean).join(' · ')}</p>
+                          {day.changed.has(p.id) && (
+                            <p className="text-xs font-semibold" data-testid="detail-change">
+                              ↻ Escala nova a partir de hoje: {personScheduleLabel(p, day.date)}
+                            </p>
+                          )}
                         </li>
                       );
                     })}

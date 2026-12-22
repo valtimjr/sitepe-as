@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { v4 as uuid } from 'uuid';
-import { ArrowDown, ArrowUp, Loader2, Plus, Search, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, Loader2, Plus, Repeat, Search, X } from 'lucide-react';
 import { Sheet, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import ResponsiveSheetContent from '@/components/responsive/ResponsiveSheetContent';
 import { Button } from '@/components/ui/button';
@@ -19,10 +19,10 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
 import { fullName, type AdminUser, type AttributeOption } from '@/components/admin/users/userTypes';
-import { FOUR_BY_TWO_KEYS, fourByTwoLabel } from '@/domain/schedule';
+import { FOUR_BY_TWO_KEYS, fourByTwoLabel, toOpDate } from '@/domain/schedule';
 import { matchesQuery } from '@/lib/textNormalize';
 import { shiftLabel, type ShiftRow } from '@/services/shiftService';
-import { memberId, type ScheduleTeam, type TeamMember } from '@/types/scheduleTeam';
+import { memberId, withGuestChange, type ScheduleTeam, type TeamMember } from '@/types/scheduleTeam';
 import { showError, showSuccess } from '@/utils/toast';
 
 interface TeamEditorSheetProps {
@@ -34,11 +34,20 @@ interface TeamEditorSheetProps {
   shifts: ShiftRow[];
   onSave: (team: { id?: string; name: string; members: TeamMember[] }) => Promise<void>;
   onClose: () => void;
+  /** Abre a troca de escala de quem já está salvo na equipe. */
+  onChangeSchedule?: (memberId: string) => void;
+  /** Troca de pessoas sem conta já gravada: entra também no rascunho. */
+  guestChange?: GuestChangeSync | null;
+}
+
+export interface GuestChangeSync {
+  validFrom: string;
+  picks: Record<string, string>;
 }
 
 const ALL = 'all';
 
-const TeamEditorSheet: React.FC<TeamEditorSheetProps> = ({ open, team, users, professions, shifts, onSave, onClose }) => {
+const TeamEditorSheet: React.FC<TeamEditorSheetProps> = ({ open, team, users, professions, shifts, onSave, onClose, onChangeSchedule, guestChange }) => {
   const [name, setName] = useState('');
   const [members, setMembers] = useState<TeamMember[]>([]);
   const [query, setQuery] = useState('');
@@ -56,7 +65,16 @@ const TeamEditorSheet: React.FC<TeamEditorSheetProps> = ({ open, team, users, pr
     setProfession(ALL);
     setGuestName('');
     setGuestKey(FOUR_BY_TWO_KEYS[0]);
-  }, [open, team]);
+    // Só reinicia ao abrir ou trocar de equipe: uma troca de escala gravada não apaga o rascunho
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, team?.id]);
+
+  useEffect(() => {
+    if (!guestChange) return;
+    setMembers(list => list.map(m => (m.type === 'guest' && guestChange.picks[m.id] ? withGuestChange(m, guestChange.validFrom, guestChange.picks[m.id]) : m)));
+  }, [guestChange]);
+
+  const savedIds = useMemo(() => new Set((team?.members ?? []).map(memberId)), [team]);
 
   const userById = useMemo(() => new Map(users.map(u => [u.id, u])), [users]);
   const professionByCode = useMemo(() => new Map(professions.map(p => [p.ref_code, p.name])), [professions]);
@@ -74,7 +92,11 @@ const TeamEditorSheet: React.FC<TeamEditorSheetProps> = ({ open, team, users, pr
     ].join(' · ');
 
   const describe = (m: TeamMember) => {
-    if (m.type === 'guest') return { title: m.name, info: `Sem conta · ${fourByTwoLabel(m.scheduleKey)}` };
+    if (m.type === 'guest') {
+      const today = toOpDate(new Date());
+      const key = (m.changes ?? []).filter(c => c.validFrom <= today).pop()?.scheduleKey ?? m.scheduleKey;
+      return { title: m.name, info: `Sem conta · ${fourByTwoLabel(key)}` };
+    }
     const u = userById.get(m.userId);
     return u ? { title: fullName(u), info: userInfo(u) } : { title: 'Usuário removido', info: 'Não está mais no AutoBoard' };
   };
@@ -223,6 +245,18 @@ const TeamEditorSheet: React.FC<TeamEditorSheetProps> = ({ open, team, users, pr
                           <p className="truncate text-sm font-medium">{title}</p>
                           <p className="truncate text-xs text-muted-foreground">{info}</p>
                         </div>
+                        {onChangeSchedule && savedIds.has(memberId(m)) && (m.type === 'guest' || userById.has(m.userId)) && (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon"
+                            onClick={() => onChangeSchedule(memberId(m))}
+                            aria-label={`Trocar escala de ${title}`}
+                            data-testid="team-member-change-schedule"
+                          >
+                            <Repeat className="h-4 w-4" />
+                          </Button>
+                        )}
                         <Button type="button" variant="ghost" size="icon" onClick={() => move(i, -1)} disabled={i === 0} aria-label={`Subir ${title}`}>
                           <ArrowUp className="h-4 w-4" />
                         </Button>

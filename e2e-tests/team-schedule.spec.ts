@@ -1,6 +1,17 @@
 import { readFile } from 'node:fs/promises';
 import { test, expect, type Page } from '@playwright/test';
-import { bandRowsByDay, buildTeamMonth, resolveMembers, shortNames, uncoveredList } from '../src/components/annual-schedule/team/teamGrid';
+import {
+  applyChanges,
+  bandRowsByDay,
+  buildTeamMonth,
+  changeSummary,
+  coverageDiff,
+  gapListText,
+  guestKeyOn,
+  resolveMembers,
+  shortNames,
+  uncoveredList,
+} from '../src/components/annual-schedule/team/teamGrid';
 import { monthsInRange, periodError, periodFileLabel, periodLabel, pickedMonths } from '../src/components/annual-schedule/team/teamExportPeriod';
 import { toOpDate } from '../src/domain/schedule';
 import { historyFromCurrentRow, type ScheduleRef } from '../src/services/shiftService';
@@ -120,6 +131,68 @@ test.describe('Escala da equipe · lógica', () => {
     const ok = guest('João', '4x2-sem-g2');
     expect(parseMembers([ok, { type: 'guest', id: 'x', name: 'X', scheduleKey: '4x2-12d-g9' }, null, { type: 'user' }])).toEqual([ok]);
     expect(parseMembers('x')).toEqual([]);
+    // Trocas inválidas saem; as válidas ficam em ordem de data
+    const changes = [
+      { validFrom: '2027-03-01', scheduleKey: '4x2-12d-g2' },
+      { validFrom: '01/02/2027', scheduleKey: '4x2-12d-g3' },
+      { validFrom: '2027-02-01', scheduleKey: '4x2-12d-g9' },
+      { validFrom: '2027-01-05', scheduleKey: '4x2-12d-g3' },
+      null,
+    ];
+    expect(parseMembers([{ ...ok, changes }])).toEqual([
+      {
+        ...ok,
+        changes: [
+          { validFrom: '2027-01-05', scheduleKey: '4x2-12d-g3' },
+          { validFrom: '2027-03-01', scheduleKey: '4x2-12d-g2' },
+        ],
+      },
+    ]);
+    expect(parseMembers([{ ...ok, changes: [{ validFrom: 'x', scheduleKey: 'y' }] }])).toEqual([ok]);
+  });
+
+  test('pessoa sem conta troca de grupo na data e o dia da troca fica marcado', () => {
+    const member = { ...guest('Ana', '4x2-12d-g1'), changes: [{ validFrom: '2027-01-05', scheduleKey: '4x2-12d-g3' }] } as TeamMember;
+    const [person] = resolveMembers([member], [], noRef);
+    const g1 = resolveMembers([guest('Ana', '4x2-12d-g1')], [], noRef)[0];
+    const g3 = resolveMembers([guest('Ana', '4x2-12d-g3')], [], noRef)[0];
+    expect(guestKeyOn(person, toOpDate('2027-01-04'))).toBe('4x2-12d-g1');
+    expect(guestKeyOn(person, toOpDate('2027-01-05'))).toBe('4x2-12d-g3');
+
+    const grid = buildTeamMonth([person], ...JAN);
+    const cells = (p: typeof person) => buildTeamMonth([p], ...JAN).rows[0].cells.map(c => c.code);
+    expect(grid.rows[0].cells.map(c => c.code)).toEqual([...cells(g1).slice(0, 4), ...cells(g3).slice(4)]);
+    expect(grid.rows[0].changes).toEqual([{ index: 4, from: '12 dias G1', to: '12 dias G3' }]);
+    expect(grid.rows[0].scheduleLabel).toBe('12 dias G1 → 12 dias G3');
+    expect(grid.days[4].changed.has(person.id)).toBe(true);
+    expect(grid.days.filter(d => d.changed.size)).toHaveLength(1);
+
+    // Troca no dia 1 também aparece; mês sem troca fica sem marca
+    const feb = resolveMembers([{ ...guest('Ana', '4x2-12d-g1'), changes: [{ validFrom: '2027-02-01', scheduleKey: '4x2-12d-g2' }] } as TeamMember], [], noRef);
+    expect(buildTeamMonth(feb, 2027, 1).rows[0].changes).toEqual([{ index: 0, from: '12 dias G1', to: '12 dias G2' }]);
+    expect(buildTeamMonth(feb, 2027, 2).rows[0].changes).toEqual([]);
+    // O início da 4x2 não conta como troca
+    expect(buildTeamMonth(resolveMembers([guest('Ana', '4x2-12d-g1')], [], noRef), ...DEC).rows[0].changes).toEqual([]);
+  });
+
+  test('coverageDiff mostra os buracos que a troca cria e os que resolve', () => {
+    const before = resolveMembers(full.doze, [], noRef);
+    const from = toOpDate('2027-01-01');
+    // P2 vai para o grupo do P1: os dias em que só o P2 cobria ficam vazios
+    const after = applyChanges(before, from, { 'g-P2': { scheduleKey: '4x2-12d-g1' } });
+    const expected = buildTeamMonth(after, ...JAN).days.flatMap(d => d.gaps.map(band => ({ date: d.date, band })));
+    expect(expected.length).toBeGreaterThan(0);
+
+    const diff = coverageDiff(before, after, from, 31);
+    expect(diff).toEqual({ added: expected, resolved: [] });
+    expect(coverageDiff(after, before, from, 31)).toEqual({ added: [], resolved: expected });
+
+    const texts = changeSummary(1, from, diff);
+    expect(texts.summary).toBe('1 troca a partir de 01/01/2027');
+    expect(texts.added).toMatch(/^Vai ficar sem cobertura: \d{2}\/01 \((Dia|Noite)/);
+    expect(texts.resolved).toBeNull();
+    const many = Array.from({ length: 10 }, (_, i) => ({ date: toOpDate(`2027-01-${String(i + 1).padStart(2, '0')}`), band: 'N' as const }));
+    expect(gapListText(many)).toBe('01/01 (Noite), 02/01 (Noite), 03/01 (Noite), 04/01 (Noite), 05/01 (Noite), 06/01 (Noite), 07/01 (Noite), 08/01 (Noite) +2 dias');
   });
 });
 
@@ -176,14 +249,29 @@ async function setup(
     },
     { id: ME, r: role },
   );
-  const db = { teams: [...teams], requests: 0, vacations: [...vacations] as VacationRecord[] };
+  const db = {
+    teams: [...teams],
+    requests: 0,
+    vacations: [...vacations] as VacationRecord[],
+    assignments: [...ASSIGNMENTS],
+    scheduleCalls: [] as Array<{ p_user_id: string; p_ref_code: number | null; p_valid_from: string }>,
+  };
   await page.route(/\/rest\/v1\/rpc\/admin_list_users/, route => route.fulfill({ json: USERS }));
+  await page.route(/\/rest\/v1\/rpc\/admin_set_user_schedule/, route => {
+    const body = route.request().postDataJSON();
+    db.scheduleCalls.push(body);
+    db.assignments = [
+      ...db.assignments.filter(a => !(a.user_id === body.p_user_id && a.valid_from === body.p_valid_from)),
+      { id: `a-${db.assignments.length}`, user_id: body.p_user_id, shift_ref_code: body.p_ref_code, valid_from: body.p_valid_from, created_at: '2026-12-16T12:00:00Z', created_by: ME },
+    ].sort((a, b) => a.valid_from.localeCompare(b.valid_from));
+    return route.fulfill({ status: 204, body: '' });
+  });
   await page.route(/\/rest\/v1\/professions(\?|$)/, route => route.fulfill({ json: PROFESSIONS }));
   await page.route(/\/rest\/v1\/shifts(\?|$)/, route => route.fulfill({ json: SHIFTS }));
   await page.route(/\/rest\/v1\/profiles(\?|$)/, route => route.fulfill({ json: [] }));
   await page.route(/\/rest\/v1\/shift_assignments(\?|$)/, route => {
     const filter = new URL(route.request().url()).searchParams.get('user_id') ?? '';
-    return route.fulfill({ json: ASSIGNMENTS.filter(a => filter.includes(a.user_id)) });
+    return route.fulfill({ json: db.assignments.filter(a => filter.includes(a.user_id)) });
   });
   await page.route(/\/rest\/v1\/vacations(\?|$)/, route => {
     const req = route.request();
@@ -500,6 +588,105 @@ test.describe('Escala da equipe · computador', () => {
     const jpg = page.waitForEvent('download', { timeout: 90_000 });
     await confirm.click();
     expect((await jpg).suggestedFilename()).toBe('Escala_da_equipe_Eletrica_jan_mar_jul_2026.jpg');
+  });
+
+  test('troca a escala de João (sem conta) a partir de 20/12 e marca o dia na tabela', async ({ page }) => {
+    const db = await setup(page, { teams: [ELETRICA] });
+    await page.goto(URL_TEAM);
+    await page.getByRole('radio', { name: 'Tabela' }).click();
+
+    await page.getByTestId('team-change-schedule').click();
+    const dialog = page.getByTestId('schedule-change-dialog');
+    await expect(dialog.getByLabel('A partir de')).toHaveValue('2026-12-16');
+    await expect(dialog.getByTestId('schedule-change-person')).toHaveCount(3);
+    await expect(dialog.getByRole('button', { name: 'Salvar trocas' })).toBeDisabled();
+    await dialog.getByLabel('A partir de').fill('2026-12-20');
+    await dialog.getByRole('combobox', { name: 'Nova escala de João' }).click();
+    await page.getByRole('option', { name: 'Semanal G1', exact: true }).click();
+    await expect(dialog.getByTestId('schedule-change-summary')).toHaveText('1 troca a partir de 20/12/2026');
+    await dialog.getByRole('button', { name: 'Salvar trocas' }).click();
+    await expect(page.getByText('Escala de João trocada a partir de 20/12/2026')).toBeVisible();
+    await expect(dialog).toBeHidden();
+    expect(db.teams[0].members[2]).toMatchObject({ name: 'João', scheduleKey: '4x2-sem-g2', changes: [{ validFrom: '2026-12-20', scheduleKey: '4x2-sem-g1' }] });
+
+    const expected = buildTeamMonth(
+      resolveMembers([{ ...guest('João', '4x2-sem-g2'), changes: [{ validFrom: '2026-12-20', scheduleKey: '4x2-sem-g1' }] } as TeamMember], [], noRef),
+      ...DEC,
+    ).rows[0].cells.map(c => c.code);
+    const row = page.getByTestId('team-row').nth(2);
+    for (let d = 16; d <= 31; d++) await expect(row.getByTestId(`cell-2026-12-${d}`)).toHaveText(expected[d - 1] ?? '');
+    await expect(row.getByTestId('cell-2026-12-20')).toHaveAttribute('data-change', 'true');
+    await expect(row.getByTestId('cell-2026-12-20')).toHaveAttribute('title', /Troca de escala: Semanal G2 → Semanal G1/);
+    await expect(row.getByTestId('cell-2026-12-19')).not.toHaveAttribute('data-change', 'true');
+    await expect(row).toContainText('Semanal G2 → Semanal G1');
+    await expect(page.getByTestId('escala-legend')).toContainText('Troca de escala');
+
+    await page.getByRole('radio', { name: 'Calendário' }).click();
+    await page.getByTestId('team-day-2026-12-20').click();
+    await expect(page.getByTestId('team-day-detail').getByTestId('detail-change')).toHaveText('↻ Escala nova a partir de hoje: Semanal G1');
+  });
+
+  test('troca Maria e Pedro de uma vez e avisa os dias sem cobertura', async ({ page }) => {
+    const db = await setup(page, { teams: [ELETRICA] });
+    await page.goto(URL_TEAM);
+    await page.getByRole('radio', { name: 'Tabela' }).click();
+
+    await page.getByTestId('team-change-schedule').click();
+    const dialog = page.getByTestId('schedule-change-dialog');
+    await expect(dialog.getByTestId('schedule-change-person').first()).toContainText('hoje: 12 dias G1');
+    // Pedro sem escala: a Noite fica sem ninguém em alguns dias, mas dá para salvar
+    await dialog.getByRole('combobox', { name: 'Nova escala de Pedro Lima' }).click();
+    await page.getByRole('option', { name: 'Sem escala' }).click();
+    await expect(dialog.getByTestId('schedule-change-gaps')).toContainText('Vai ficar sem cobertura:');
+    await expect(dialog.getByRole('button', { name: 'Salvar trocas' })).toBeEnabled();
+
+    await dialog.getByLabel('A partir de').fill('2026-12-20');
+    await dialog.getByRole('combobox', { name: 'Nova escala de Pedro Lima' }).click();
+    await page.getByRole('option', { name: 'Escala 12 dias · Grupo 1' }).click();
+    await dialog.getByRole('combobox', { name: 'Nova escala de Maria Souza' }).click();
+    await page.getByRole('option', { name: 'Escala 12 dias · Grupo 3' }).click();
+    await expect(dialog.getByTestId('schedule-change-summary')).toHaveText('2 trocas a partir de 20/12/2026');
+    await dialog.getByRole('button', { name: 'Salvar trocas' }).click();
+    await expect(page.getByText('Escala de Maria e Pedro trocada a partir de 20/12/2026')).toBeVisible();
+    expect(db.scheduleCalls).toEqual([
+      { p_user_id: 'u-maria', p_ref_code: 13, p_valid_from: '2026-12-20' },
+      { p_user_id: 'u-pedro', p_ref_code: 11, p_valid_from: '2026-12-20' },
+    ]);
+
+    const maria = page.getByTestId('team-row').first();
+    await expect(maria.getByTestId('cell-2026-12-20')).toHaveAttribute('data-change', 'true');
+    await expect(maria).toContainText('12 dias G1 → 12 dias G3');
+  });
+
+  test('pelo nome na tabela a pessoa vem no topo; pelo editor também abre', async ({ page }) => {
+    const db = await setup(page, { teams: [ELETRICA] });
+    await page.goto(URL_TEAM);
+    await page.getByRole('radio', { name: 'Tabela' }).click();
+    const dialog = page.getByTestId('schedule-change-dialog');
+
+    await page.getByRole('button', { name: 'Trocar escala de Pedro Lima' }).click();
+    const first = dialog.getByTestId('schedule-change-person').first();
+    await expect(first).toContainText('Pedro Lima');
+    await expect(first).toHaveAttribute('data-focused', 'true');
+    await expect(dialog.getByTestId('schedule-change-summary')).toHaveText('Nenhuma troca escolhida');
+    await expect(dialog.getByRole('button', { name: 'Salvar trocas' })).toBeDisabled();
+    await dialog.getByRole('button', { name: 'Cancelar' }).click();
+    await expect(dialog).toBeHidden();
+
+    // Pelo editor: a troca grava e o rascunho continua sem alterações pendentes
+    await page.getByRole('button', { name: 'Editar equipe' }).click();
+    const editor = page.getByTestId('team-editor');
+    await editor.getByRole('button', { name: 'Trocar escala de João' }).click();
+    await expect(dialog.getByTestId('schedule-change-person').first()).toContainText('João');
+    await dialog.getByLabel('A partir de').fill('2026-12-20');
+    await dialog.getByRole('combobox', { name: 'Nova escala de João' }).click();
+    await page.getByRole('option', { name: 'Semanal G3', exact: true }).click();
+    await dialog.getByRole('button', { name: 'Salvar trocas' }).click();
+    await expect(page.getByText('Escala de João trocada a partir de 20/12/2026')).toBeVisible();
+    await expect(dialog).toBeHidden();
+    expect(db.teams[0].members[2]).toMatchObject({ changes: [{ validFrom: '2026-12-20', scheduleKey: '4x2-sem-g3' }] });
+    await expect(editor).toBeVisible();
+    await expect(editor.getByRole('button', { name: 'Salvar' })).toBeDisabled();
   });
 
   for (const role of ['user', null] as const) {
