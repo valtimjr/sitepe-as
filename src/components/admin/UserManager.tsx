@@ -18,7 +18,9 @@ import { useIsCompact } from '@/hooks/use-compact';
 import { showError } from '@/utils/toast';
 import { tap } from '@/lib/haptics';
 import { cn } from '@/lib/utils';
-import { shiftLabel } from '@/services/shiftService';
+import { isSelectableCustomRow, shiftLabel } from '@/services/shiftService';
+import { fetchShifts } from '@/hooks/useShiftAssignments';
+import { parseCustomKey } from '@/domain/schedule';
 import UserEditSheet from './users/UserEditSheet';
 import {
   AdminUser,
@@ -251,6 +253,8 @@ const UserManager: React.FC = () => {
   const [users, setUsers] = useState<AdminUser[]>([]);
   const [professions, setProfessions] = useState<AttributeOption[]>([]);
   const [shifts, setShifts] = useState<AttributeOption[]>([]);
+  /** Escalas personalizadas arquivadas: continuam valendo, mas não aparecem para escolher. */
+  const [hiddenShifts, setHiddenShifts] = useState<Set<number>>(new Set());
   const [loading, setLoading] = useState(true);
   const [filters, setFilters] = useState<Filters>(EMPTY_FILTERS);
   const [filtersOpen, setFiltersOpen] = useState(false);
@@ -260,12 +264,17 @@ const UserManager: React.FC = () => {
     const [usersRes, profRes, shiftRes] = await Promise.all([
       supabase.rpc('admin_list_users'),
       supabase.from('professions').select('name, ref_code').eq('company', company).not('ref_code', 'is', null).order('name'),
-      supabase.from('shifts').select('name, ref_code, schedule_key').eq('company', company).not('ref_code', 'is', null).order('ref_code'),
+      fetchShifts(company).catch((err) => {
+        console.error('Erro ao carregar turnos:', err);
+        return [];
+      }),
     ]);
     if (usersRes.error) showError('Erro ao carregar usuários: ' + usersRes.error.message);
     else setUsers((usersRes.data ?? []) as AdminUser[]);
     setProfessions((profRes.data ?? []) as AttributeOption[]);
-    setShifts((shiftRes.data ?? []).map((s) => ({ name: shiftLabel(s), ref_code: s.ref_code })) as AttributeOption[]);
+    const rows = shiftRes.filter((s) => s.ref_code != null);
+    setShifts(rows.map((s) => ({ name: shiftLabel(s), ref_code: Number(s.ref_code) })) as AttributeOption[]);
+    setHiddenShifts(new Set(rows.filter((s) => parseCustomKey(s.schedule_key) && !isSelectableCustomRow(s)).map((s) => Number(s.ref_code))));
     setLoading(false);
   }, [company]);
 
@@ -427,6 +436,7 @@ const UserManager: React.FC = () => {
         users={users}
         professions={professions}
         shifts={shifts}
+        hiddenShifts={hiddenShifts}
         isAdmin={isAdmin}
         currentUserId={profile?.id}
         onClose={() => setEditing(null)}

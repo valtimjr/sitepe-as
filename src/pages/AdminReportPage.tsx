@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
+import { fetchShifts } from '@/hooks/useShiftAssignments';
 import { Label } from '@/components/ui/label';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -164,11 +165,7 @@ const AdminReportPage = () => {
           .from('profiles')
           .select('id, first_name, last_name, role, badge, profession_code, shift_code')
           .order('first_name', { ascending: true }),
-        supabase
-          .from('shifts')
-          .select('name, ref_code, entry_time, exit_time, schedule_key')
-          .eq('company', company)
-          .order('ref_code'),
+        fetchShifts(company).then(data => ({ data }), () => ({ data: [] })),
         supabase
           .from('professions')
           .select('name, ref_code')

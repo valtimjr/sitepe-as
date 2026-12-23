@@ -12,6 +12,7 @@ import {
   computeDayTimes,
   fourByTwoLabel,
   isBeforeCutoff,
+  parseCustomKey,
   parseFourByTwoKey,
   resolveShiftDay,
   shiftRowToDefinition,
@@ -83,6 +84,7 @@ const toDefinition = (x: unknown): ShiftDefinition | null => {
       entry_time: o.entry_time || o.entry || null,
       exit_time: o.exit_time || o.exit || null,
       schedule_key: o.schedule_key || null,
+      rotation: o.rotation ?? null,
     });
   }
   return null;
@@ -247,6 +249,7 @@ export const turnOptionsForMonth = (monthDate: Date, rows: readonly ShiftRow[]):
   if (last >= SCHEDULE_CUTOFF) options.push(...FOUR_BY_TWO_KEYS.map(k => ({ value: k, label: fourByTwoLabel(k) })));
   for (const r of rows) {
     if (r.entry_time && r.exit_time && !r.schedule_key) options.push({ value: `row:${r.ref_code}`, label: `${r.name} (${r.entry_time.slice(0, 5)}–${r.exit_time.slice(0, 5)})` });
+    else if (isSelectableCustomRow(r)) options.push({ value: `row:${r.ref_code}`, label: r.name });
   }
   if (isBeforeCutoff(first)) options.push(...LEGACY_ROTATING_TURNS.map(t => ({ value: t, label: `${t} · 6x1 (até 15/12/2026)` })));
   return options;
@@ -278,7 +281,13 @@ export const ROTATING_TURNS_ONLY: ShiftTurn[] = [...LEGACY_ROTATING_TURNS];
 /** @deprecated */
 export const ALL_TURNS: ShiftTurn[] = ['Turno A', 'Turno B', 'Turno C', 'Turno Dia 07:00 - 17:00', 'Turno Dia 07:30 - 17:00'];
 
-/** Rótulo curto de um turno (4x2, fixo ou 6x1). */
+/** Linha de escala personalizada publicada e não arquivada (aparece nos seletores). */
+export const isSelectableCustomRow = (row: ShiftRow) => !!parseCustomKey(row.schedule_key) && !!row.rotation && !row.rotation.archived && row.rotation.versions.length > 0;
+
+/** Linhas que podem ser escolhidas como escala (esconde as personalizadas arquivadas). */
+export const selectableShiftRows = (rows: readonly ShiftRow[]) => rows.filter(r => !parseCustomKey(r.schedule_key) || isSelectableCustomRow(r));
+
+/** Rótulo curto de um turno (4x2, fixo, 6x1 ou personalizado). */
 export const shiftLabel = (row: ShiftRow | null | undefined): string => {
   if (!row) return 'Sem escala';
   if (row.schedule_key && parseFourByTwoKey(row.schedule_key)) return fourByTwoLabel(row.schedule_key);

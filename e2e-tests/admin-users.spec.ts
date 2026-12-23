@@ -27,12 +27,14 @@ async function setup(page: Page, role: 'admin' | 'moderator' = 'admin') {
     const user = { id: 'e2e-admin', email: 'admin@e2e.test' };
     localStorage.setItem('autoboard_cached_session_v2', JSON.stringify({ access_token: 'e2e', user }));
     localStorage.setItem('autoboard_cached_user_v2', JSON.stringify(user));
-    localStorage.setItem('autoboard_cached_profile_v2', JSON.stringify({ id: 'e2e-admin', role: r, first_name: 'Admin' }));
+    // Com escala 4x2 vigente, a janela obrigatória "Escolha sua escala" não abre
+    localStorage.setItem('autoboard_cached_profile_v2', JSON.stringify({ id: 'e2e-admin', role: r, first_name: 'Admin', shift_code: 12 }));
   }, role);
   await page.route(/\/rest\/v1\/rpc\/admin_list_users/, (route) => route.fulfill({ json: USERS }));
   await page.route(/\/rest\/v1\/professions(\?|$)/, (route) => route.fulfill({ json: PROFESSIONS }));
   await page.route(/\/rest\/v1\/shifts(\?|$)/, (route) => route.fulfill({ json: SHIFTS }));
   await page.route(/\/rest\/v1\/shift_assignments(\?|$)/, (route) => route.fulfill({ json: [] }));
+  await page.route(/\/rest\/v1\/schedule_templates(\?|$)/, (route) => route.fulfill({ json: [] }));
   const scheduleCalls: Record<string, unknown>[] = [];
   await page.route(/\/rest\/v1\/rpc\/admin_set_user_schedule/, (route) => {
     scheduleCalls.push(route.request().postDataJSON());
@@ -131,7 +133,9 @@ test.describe('Painel Administração - Usuários', () => {
     await setup(page, 'moderator');
     await page.goto('/usina_vale/admin?secao=usuarios');
 
-    await page.getByTestId('user-row').filter({ hasText: 'Maria Souza' }).click();
+    const maria = page.getByTestId('user-row').filter({ hasText: 'Maria Souza' });
+    await expect(maria).toBeVisible();
+    await maria.click();
     const sheet = page.getByTestId('user-edit-sheet');
     await expect(sheet).toBeVisible();
     await expect(sheet.getByLabel('Número do crachá')).toBeEnabled();

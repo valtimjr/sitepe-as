@@ -2,8 +2,19 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { useSession } from '@/components/SessionContextProvider';
 import { useCompany } from '@/context/CompanyContext';
-import { SCHEDULE_CUTOFF, parseFourByTwoKey, shiftRowToDefinition, toOpDate, assignmentFor, type OpDate } from '@/domain/schedule';
+import {
+  SCHEDULE_CUTOFF,
+  parseCustomKey,
+  parseFourByTwoKey,
+  shiftRowToDefinition,
+  toOpDate,
+  assignmentFor,
+  type CustomRotation,
+  type GroupId,
+  type OpDate,
+} from '@/domain/schedule';
 import { historyFromCurrentRow, type HistoryEntry, type ScheduleRef, type ShiftRow } from '@/services/shiftService';
+import { listTemplates, rotationsByGroup } from '@/services/scheduleTemplateService';
 
 export interface AssignmentRow {
   id: string;
@@ -18,26 +29,46 @@ const shiftsCache = new Map<string, Promise<ShiftRow[]>>();
 const historyCache = new Map<string, Promise<AssignmentRow[]>>();
 const listeners = new Set<() => void>();
 
-/** Turnos da empresa (cache da sessão). */
+/** Escalas personalizadas por grupo; se falhar, as linhas `custom:` ficam sem escala. */
+const loadRotations = (company: string) =>
+  listTemplates(company)
+    .then(rotationsByGroup)
+    .catch(err => {
+      console.error('Erro ao carregar escalas personalizadas:', err);
+      return new Map<GroupId, CustomRotation>();
+    });
+
+/** Turnos da empresa (cache da sessão). Linhas `custom:` já vêm com a rotação validada. */
 export const fetchShifts = (company: string): Promise<ShiftRow[]> => {
   let p = shiftsCache.get(company);
   if (!p) {
-    p = Promise.resolve(
+    p = Promise.all([
       supabase
         .from('shifts')
         .select('id, name, ref_code, entry_time, exit_time, company, schedule_key')
         .eq('company', company)
         .order('ref_code'),
-    ).then(({ data, error }) => {
+      loadRotations(company),
+    ]).then(([{ data, error }, rotations]) => {
       if (error) {
         shiftsCache.delete(company);
         throw error;
       }
-      return (data ?? []) as ShiftRow[];
+      return ((data ?? []) as ShiftRow[]).map(r => {
+        const groupId = parseCustomKey(r.schedule_key);
+        return groupId ? { ...r, rotation: rotations.get(groupId) ?? null } : r;
+      });
     });
     shiftsCache.set(company, p);
   }
   return p;
+};
+
+/** Descarta o cache dos turnos (após publicar ou arquivar uma escala). */
+export const invalidateShifts = (company?: string) => {
+  if (company) shiftsCache.delete(company);
+  else shiftsCache.clear();
+  listeners.forEach(l => l());
 };
 
 /** Histórico de turnos de um usuário (cache da sessão). */
@@ -109,7 +140,7 @@ export const useShiftAssignments = () => {
     return () => {
       cancelled = true;
     };
-  }, [company]);
+  }, [company, tick]);
 
   useEffect(() => {
     if (!userId) {

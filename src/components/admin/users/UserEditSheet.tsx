@@ -126,13 +126,15 @@ interface Props {
   users: AdminUser[];
   professions: AttributeOption[];
   shifts: AttributeOption[];
+  /** Turnos que não aparecem para escolher (escalas arquivadas), salvo o atual. */
+  hiddenShifts?: ReadonlySet<number>;
   isAdmin: boolean;
   currentUserId: string | undefined;
   onClose: () => void;
   onSaved: (updated: AdminUser) => void;
 }
 
-const UserEditSheet: React.FC<Props> = ({ user, users, professions, shifts, isAdmin, currentUserId, onClose, onSaved }) => {
+const UserEditSheet: React.FC<Props> = ({ user, users, professions, shifts, hiddenShifts, isAdmin, currentUserId, onClose, onSaved }) => {
   const [draft, setDraft] = useState<Draft | null>(null);
   const [badgeError, setBadgeError] = useState('');
   const [saving, setSaving] = useState(false);
@@ -328,7 +330,7 @@ const UserEditSheet: React.FC<Props> = ({ user, users, professions, shifts, isAd
                       label="Turno"
                       emptyLabel="Sem turno"
                       value={draft.shift_code}
-                      options={shifts}
+                      options={shifts.filter((s) => !hiddenShifts?.has(Number(s.ref_code)) || String(s.ref_code) === String(user.shift_code))}
                       disabled={locked}
                       onChange={(v) => set('shift_code', v)}
                     />

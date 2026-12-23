@@ -2,6 +2,8 @@ import { assignmentFor } from './assignments';
 import { FIXED_LUNCH_MINUTES } from './fixed';
 import { FOUR_BY_TWO_HOURS, FOUR_BY_TWO_LUNCH_MINUTES, fourByTwoDayCode } from './fourByTwo';
 import { getShiftSchedule } from './legacy/sixByOne';
+import { resolveCustomDay } from './custom/cycle';
+import { assertNever } from './custom/types';
 import { isBeforeCutoff, opDateToDate, type Assignment, type DaySchedule, type OpDate, type ShiftDefinition, type Turn } from './types';
 
 const turnOf = (entry: string, exit: string): Turn => (entry >= '18:00' || exit < entry ? 'noite' : 'dia');
@@ -39,6 +41,10 @@ export const resolveShiftDay = (date: OpDate, shift: ShiftDefinition | null): Da
       return { kind: 'work', entry: shift.entry, exit: shift.exit, lunchMinutes: FIXED_LUNCH_MINUTES, turn: turnOf(shift.entry, shift.exit), label: shift.name };
     case 'sixByOne':
       return isBeforeCutoff(date) ? fromLegacy(date, shift.turn, 0) : { kind: 'none' };
+    case 'custom':
+      return resolveCustomDay(shift.rotation, shift.groupId, date);
+    default:
+      return assertNever(shift);
   }
 };
 

@@ -1,6 +1,7 @@
 /**
  * Tipos do domínio de escalas. Sem dependência de React, Supabase ou do resto do app.
  */
+import type { CustomRotation, DayStyle, GroupId } from './custom/types';
 
 /** Data operacional `yyyy-MM-dd` (o dia operacional vai das 07:00 às 06:59 do dia seguinte). */
 export type OpDate = string & { readonly __brand: 'OpDate' };
@@ -49,10 +50,10 @@ export type Turn = 'dia' | 'noite';
 /** Código de um dia na escala: Dia, Noite ou Folga. */
 export type DayCode = 'D' | 'N' | 'F';
 
-/** Resultado do dia para um funcionário. */
+/** Resultado do dia para um funcionário. `style` vem dos horários das escalas personalizadas. */
 export type DaySchedule =
-  | { kind: 'work'; entry: string; exit: string; lunchMinutes: number; turn: Turn; label: string }
-  | { kind: 'off'; label: string }
+  | { kind: 'work'; entry: string; exit: string; lunchMinutes: number; turn: Turn; label: string; style?: DayStyle }
+  | { kind: 'off'; label: string; style?: DayStyle }
   | { kind: 'none' };
 
 export type FourByTwoModality = 'doze' | 'semanal';
@@ -61,7 +62,8 @@ export type FourByTwoModality = 'doze' | 'semanal';
 export type ShiftDefinition =
   | { type: 'fourByTwo'; key: string }
   | { type: 'fixed'; name: string; entry: string; exit: string; /** Turnos com horário no banco folgam no domingo (regra atual). */ sundayOff?: boolean }
-  | { type: 'sixByOne'; turn: 'Turno A' | 'Turno B' | 'Turno C' };
+  | { type: 'sixByOne'; turn: 'Turno A' | 'Turno B' | 'Turno C' }
+  | { type: 'custom'; groupId: GroupId; rotation: CustomRotation | null };
 
 /** Entrada do histórico de turnos: vale a partir de `validFrom` (inclusive). `shift: null` = sem escala. */
 export interface Assignment {

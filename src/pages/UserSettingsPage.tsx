@@ -20,6 +20,8 @@ import { useCompany } from '@/context/CompanyContext';
 import { Checkbox } from '@/components/ui/checkbox';
 import { SCHEDULE_CUTOFF, toOpDate } from '@/domain/schedule';
 import { shiftLabel } from '@/services/shiftService';
+import { fetchShifts } from '@/hooks/useShiftAssignments';
+import { parseCustomKey } from '@/domain/schedule';
 
 type AttributeItem = { name: string; ref_code: number | null };
 
@@ -68,17 +70,19 @@ const UserSettingsPage: React.FC = () => {
       try {
         const [profRes, shiftRes] = await Promise.all([
           supabase.from('professions').select('name, ref_code').eq('company', company).order('name'),
-          supabase.from('shifts').select('name, ref_code, schedule_key').eq('company', company).order('ref_code')
+          fetchShifts(company)
         ]);
         
         if (profRes.data && profRes.data.length > 0) setAvailableProfessions(profRes.data);
-        if (shiftRes.data && shiftRes.data.length > 0) setAvailableShifts(shiftRes.data.map(s => ({ name: shiftLabel(s), ref_code: s.ref_code })));
+        // Escalas personalizadas são dadas pelo Painel; aqui só aparece a atual
+        const own = shiftRes.filter(s => s.ref_code != null && (!parseCustomKey(s.schedule_key) || String(s.ref_code) === String(sessionProfile?.shift_code ?? '')));
+        if (own.length > 0) setAvailableShifts(own.map(s => ({ name: shiftLabel(s), ref_code: Number(s.ref_code) })));
       } catch (e) {
         console.error('Error fetching attributes:', e);
       }
     };
     if (user) fetchAttributes();
-  }, [company, user]);
+  }, [company, user, sessionProfile?.shift_code]);
 
   const handleProfileSubmit = async (e: React.FormEvent) => {
     e.preventDefault();

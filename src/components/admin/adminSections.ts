@@ -1,7 +1,7 @@
 import { createElement, lazy, type ComponentType, type LazyExoticComponent } from 'react';
-import { Boxes, ClipboardList, Mail, Menu, Tags, Users, type LucideIcon } from 'lucide-react';
+import { Boxes, CalendarDays, ClipboardList, Mail, Menu, Tags, Users, type LucideIcon } from 'lucide-react';
 
-export type AdminSectionKey = 'pecas' | 'afs' | 'convites' | 'usuarios' | 'atributos' | 'menus';
+export type AdminSectionKey = 'pecas' | 'afs' | 'convites' | 'usuarios' | 'escalas' | 'atributos' | 'menus';
 
 /** Chaves antigas que continuam funcionando em links e no localStorage. */
 export const SECTION_ALIASES: Record<string, AdminSectionKey> = { crachas: 'usuarios' };
@@ -52,6 +52,14 @@ export const ADMIN_SECTIONS: AdminSection[] = [
     load: () => import('@/components/admin/UserManager'),
   }),
   section({
+    key: 'escalas',
+    label: 'Escalas',
+    subtitle: 'Horários, grupos e rotações',
+    icon: CalendarDays,
+    moderator: true,
+    load: () => import('@/components/admin/schedules/SchedulesManager'),
+  }),
+  section({
     key: 'atributos',
     label: 'Atributos de Usuário',
     subtitle: 'Campos extras dos perfis',
@@ -70,7 +78,7 @@ export const ADMIN_SECTIONS: AdminSection[] = [
   }),
 ];
 
-/** Admin vê tudo; moderador só Convites e Usuários. */
+/** Admin vê tudo; moderador só Convites, Usuários e Escalas. */
 export const getVisibleSections = (role: string | undefined, canAccessMenuManager: boolean) => {
   if (role === 'admin') return ADMIN_SECTIONS.filter(s => s.key !== 'menus' || canAccessMenuManager);
   if (role === 'moderator') return ADMIN_SECTIONS.filter(s => s.moderator);

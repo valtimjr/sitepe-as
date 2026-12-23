@@ -1,6 +1,7 @@
 import { parseFourByTwoKey } from './fourByTwo';
 import { LEGACY_FIXED_HOURS, hhmm } from './fixed';
 import { SCHEDULE_CUTOFF, toOpDate, type Assignment, type OpDate, type ShiftDefinition } from './types';
+import { asGroupId, type CustomRotation, type GroupId } from './custom/types';
 
 /** Linha da tabela `shifts` (o que importa para o domínio). */
 export interface ShiftRowLike {
@@ -8,13 +9,23 @@ export interface ShiftRowLike {
   entry_time?: string | null;
   exit_time?: string | null;
   schedule_key?: string | null;
+  /** Escala personalizada (versões validadas), juntada por `fetchShifts`. */
+  rotation?: CustomRotation | null;
 }
 
 const SIX_BY_ONE = ['Turno A', 'Turno B', 'Turno C'] as const;
 
+export const CUSTOM_KEY_PREFIX = 'custom:';
+
+/** `custom:<groupId>` → id do grupo. */
+export const parseCustomKey = (key: string | null | undefined): GroupId | null =>
+  key && key.startsWith(CUSTOM_KEY_PREFIX) && key.length > CUSTOM_KEY_PREFIX.length ? asGroupId(key.slice(CUSTOM_KEY_PREFIX.length)) : null;
+
 /** Linha de `shifts` → definição do domínio. `null` = turno desconhecido (sem escala). */
 export const shiftRowToDefinition = (row: ShiftRowLike | null | undefined): ShiftDefinition | null => {
   if (!row) return null;
+  const groupId = parseCustomKey(row.schedule_key);
+  if (groupId) return { type: 'custom', groupId, rotation: row.rotation ?? null };
   if (row.schedule_key && parseFourByTwoKey(row.schedule_key)) return { type: 'fourByTwo', key: row.schedule_key };
   if ((SIX_BY_ONE as readonly string[]).includes(row.name)) return { type: 'sixByOne', turn: row.name as (typeof SIX_BY_ONE)[number] };
   if (row.entry_time && row.exit_time) return { type: 'fixed', name: row.name, entry: hhmm(row.entry_time), exit: hhmm(row.exit_time), sundayOff: true };
