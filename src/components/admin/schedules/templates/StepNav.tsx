@@ -38,17 +38,20 @@ const StepNav = <K extends string>({ steps, current, onChange }: Props<K>) => {
                 )}
                 data-testid={`tpl-step-${s.key}`}
               >
+                {/* Ícone do passo em todas as larguras; vira ✓ quando o passo já ficou para trás */}
                 <span
                   className={cn(
-                    'flex h-5 w-5 shrink-0 items-center justify-center text-[10px] font-bold',
+                    'flex h-7 w-7 shrink-0 items-center justify-center transition-colors',
                     active ? 'bg-primary text-primary-foreground' : done ? 'bg-primary/15 text-primary' : 'bg-muted',
                   )}
                   aria-hidden="true"
                 >
-                  {done ? <Check className="h-3 w-3" /> : i + 1}
+                  {done ? <Check className="h-4 w-4" /> : <Icon className="h-4 w-4" />}
                 </span>
-                <Icon className="hidden h-4 w-4 shrink-0 md:block" aria-hidden="true" />
-                <span className="max-w-full truncate">{s.label}</span>
+                <span className="max-w-full truncate">
+                  <span className="hidden md:inline">{i + 1}. </span>
+                  {s.label}
+                </span>
               </button>
             </li>
           );
