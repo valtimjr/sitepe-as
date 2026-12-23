@@ -1,5 +1,5 @@
 import React, { useEffect, useReducer, useRef, useState } from 'react';
-import { CalendarRange, Check, Loader2, Save, Users, Paintbrush, Send } from 'lucide-react';
+import { CalendarRange, Loader2, Save, Users, Paintbrush, Send } from 'lucide-react';
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet';
 import {
   AlertDialog,
@@ -16,9 +16,9 @@ import { useCompany } from '@/context/CompanyContext';
 import { invalidateShifts } from '@/hooks/useShiftAssignments';
 import { draftToBody, type OpDate, type TemplateId } from '@/domain/schedule';
 import { publishTemplate, saveTemplateDraft, type ScheduleTemplate, type ShiftType } from '@/services/scheduleTemplateService';
-import { cn } from '@/lib/utils';
 import { showError, showSuccess } from '@/utils/toast';
 import { editorReducer, initialState, newDraft } from './editorReducer';
+import StepNav from './StepNav';
 import BasicsStep from './steps/BasicsStep';
 import GroupsStep from './steps/GroupsStep';
 import RotationStep from './steps/RotationStep';
@@ -128,7 +128,7 @@ const TemplateEditor: React.FC<Props> = ({ open, onOpenChange, template, shiftTy
   return (
     <>
       <Sheet open={open} onOpenChange={requestClose}>
-        <SheetContent side="right" className="flex w-full max-w-none flex-col gap-0 p-0 sm:max-w-none" data-testid="template-editor">
+        <SheetContent side="right" className="flex w-full max-w-none flex-col gap-0 overflow-hidden p-0 sm:max-w-none" data-testid="template-editor">
           <div className="flex flex-wrap items-center gap-2 border-b p-3 pr-12 sm:p-4 sm:pr-14">
             <div className="min-w-0 flex-1">
               <SheetTitle className="truncate">{state.draft.name || 'Nova escala'}</SheetTitle>
@@ -139,33 +139,10 @@ const TemplateEditor: React.FC<Props> = ({ open, onOpenChange, template, shiftTy
             </Button>
           </div>
 
-          <nav className="flex overflow-x-auto border-b" aria-label="Passos">
-            {STEPS.map((s, i) => {
-              const Icon = s.icon;
-              const current = s.key === step;
-              return (
-                <button
-                  key={s.key}
-                  type="button"
-                  onClick={() => setStep(s.key)}
-                  aria-current={current ? 'step' : undefined}
-                  className={cn(
-                    'flex shrink-0 items-center gap-2 border-b-2 px-4 py-3 text-sm',
-                    current ? 'border-primary font-semibold text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground',
-                  )}
-                  data-testid={`tpl-step-${s.key}`}
-                >
-                  <span className={cn('flex h-5 w-5 items-center justify-center text-[10px] font-bold', current ? 'bg-primary text-primary-foreground' : 'bg-muted')}>
-                    {i < stepIndex ? <Check className="h-3 w-3" /> : i + 1}
-                  </span>
-                  <Icon className="h-4 w-4" />
-                  {s.label}
-                </button>
-              );
-            })}
-          </nav>
+          <StepNav steps={STEPS} current={step} onChange={key => setStep(key)} />
 
-          <div className="flex-1 overflow-y-auto overscroll-contain p-4 sm:p-6">
+          {/* min-w-0 + overflow-x-hidden: só a grade e a prévia rolam de lado, dentro delas */}
+          <div className="min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain p-4 sm:p-6">
             {step === 'basics' && <BasicsStep draft={state.draft} dispatch={dispatch} />}
             {step === 'groups' && <GroupsStep draft={state.draft} dispatch={dispatch} />}
             {step === 'rotation' && (
@@ -180,7 +157,9 @@ const TemplateEditor: React.FC<Props> = ({ open, onOpenChange, template, shiftTy
             <Button type="button" variant="outline" disabled={stepIndex === 0} onClick={() => setStep(STEPS[stepIndex - 1].key)}>
               Voltar
             </Button>
-            <div className="flex-1" />
+            <span className="flex-1 self-center text-center text-xs text-muted-foreground" aria-live="polite">
+              Passo {stepIndex + 1} de {STEPS.length}
+            </span>
             {stepIndex < STEPS.length - 1 && (
               <Button type="button" onClick={() => setStep(STEPS[stepIndex + 1].key)} data-testid="tpl-next">
                 Próximo

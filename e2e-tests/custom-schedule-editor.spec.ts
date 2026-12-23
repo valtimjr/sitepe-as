@@ -54,3 +54,31 @@ test('Painel → Escalas: montar a rotação pintando a grade', async ({ page })
   await expect(editor.getByTestId('tpl-publish')).toBeEnabled();
   await expect(editor.getByTestId('publish-stats')).toContainText('Grupo 1');
 });
+
+test('celular: passos do editor cabem na tela, sem rolagem lateral', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 740 });
+  await setup(page);
+  await page.goto('/usina_vale/admin?secao=escalas');
+  await page.getByTestId('new-template').click();
+
+  const editor = page.getByTestId('template-editor');
+  await expect(editor).toBeVisible();
+
+  // Todos os passos visíveis ao mesmo tempo, sem o editor rolar de lado em nenhum deles
+  for (const key of ['basics', 'groups', 'rotation', 'publish']) {
+    const tab = editor.getByTestId(`tpl-step-${key}`);
+    await expect(tab).toBeInViewport({ ratio: 1 });
+    await tab.click();
+    await expect(tab).toHaveAttribute('aria-current', 'step');
+    const overflow = await editor.evaluate(el => {
+      const wide = [...el.querySelectorAll<HTMLElement>('*')].filter(n => {
+        // A grade de pintura e a prévia rolam dentro do próprio quadro
+        if (n.closest('[data-testid="paint-grid-scroll"], .overflow-x-auto')) return false;
+        const r = n.getBoundingClientRect();
+        return r.width > 0 && r.right > window.innerWidth + 1;
+      });
+      return wide.length;
+    });
+    expect(overflow, `passo ${key}`).toBe(0);
+  }
+});

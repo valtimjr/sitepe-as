@@ -30,13 +30,14 @@ const GroupRow: React.FC<{ group: DraftGroup; index: number; draft: EditorDraft;
       className={cn('flex flex-col gap-3 border bg-card p-3 sm:flex-row sm:items-center', isDragging && 'z-10 shadow-lg')}
       data-testid="tpl-group"
     >
-      <div className="flex min-w-0 flex-1 items-center gap-2">
-        <button type="button" className="cursor-grab touch-none p-1 text-muted-foreground" aria-label={`Mover ${group.name}`} {...attributes} {...listeners}>
+      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+        <button type="button" className="shrink-0 cursor-grab touch-none p-1 text-muted-foreground" aria-label={`Mover ${group.name}`} {...attributes} {...listeners}>
           <GripVertical className="h-4 w-4" />
         </button>
         <IconPicker value={group.icon} color={group.color} onChange={icon => update({ icon })} label={`Ícone de ${group.name}`} />
-        <Input value={group.name} onChange={e => update({ name: e.target.value })} aria-label="Nome do grupo" className="min-w-0" />
-        <div className="flex shrink-0 gap-1" role="radiogroup" aria-label={`Cor de ${group.name}`}>
+        <Input value={group.name} onChange={e => update({ name: e.target.value })} aria-label="Nome do grupo" className="min-w-0 flex-1 basis-32" />
+        {/* No celular as cores descem para a linha de baixo em vez de estourar a largura */}
+        <div className="flex shrink-0 flex-wrap gap-1.5 pl-8 sm:pl-0" role="radiogroup" aria-label={`Cor de ${group.name}`}>
           {SHIFT_PALETTE.slice(0, 6).map(c => (
             <button
               key={c.hex}
@@ -45,7 +46,7 @@ const GroupRow: React.FC<{ group: DraftGroup; index: number; draft: EditorDraft;
               aria-checked={group.color === c.hex}
               aria-label={c.name}
               onClick={() => update({ color: c.hex })}
-              className={cn('h-5 w-5 border', group.color === c.hex && 'ring-2 ring-foreground ring-offset-1')}
+              className={cn('h-6 w-6 border sm:h-5 sm:w-5', group.color === c.hex && 'ring-2 ring-foreground ring-offset-1')}
               style={{ backgroundColor: c.hex }}
             />
           ))}
